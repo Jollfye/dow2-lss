@@ -1,0 +1,25 @@
+# Set LSS_CXX_COMPILER in CMakeUserPresets.json or on the command line.
+# No machine-local path, tool download or compiler-family change is implicit.
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR x86)
+set(LSS_CXX_COMPILER "" CACHE FILEPATH "Existing i686-w64-mingw32-g++ executable")
+if(NOT LSS_CXX_COMPILER)
+    find_program(_lss_gxx NAMES i686-w64-mingw32-g++ REQUIRED)
+    set(LSS_CXX_COMPILER "${_lss_gxx}" CACHE FILEPATH "Existing i686-w64-mingw32-g++ executable" FORCE)
+endif()
+if(NOT EXISTS "${LSS_CXX_COMPILER}")
+    message(FATAL_ERROR "LSS_COMPILER_MISSING: ${LSS_CXX_COMPILER}")
+endif()
+get_filename_component(_lss_compiler_dir "${LSS_CXX_COMPILER}" DIRECTORY)
+if(CMAKE_HOST_WIN32)
+    set(ENV{PATH} "${_lss_compiler_dir};$ENV{PATH}")
+endif()
+execute_process(COMMAND "${LSS_CXX_COMPILER}" -dumpmachine RESULT_VARIABLE _lss_machine_result
+    OUTPUT_VARIABLE _lss_machine OUTPUT_STRIP_TRAILING_WHITESPACE)
+if(NOT _lss_machine_result EQUAL 0 OR NOT _lss_machine MATCHES "^i686-w64-mingw32")
+    message(FATAL_ERROR "LSS_COMPILER_TARGET_MISMATCH: expected i686-w64-mingw32; got '${_lss_machine}'")
+endif()
+set(CMAKE_CXX_COMPILER "${LSS_CXX_COMPILER}")
+# The established build uses g++ for preprocessed .S files too.
+set(CMAKE_ASM_COMPILER "${LSS_CXX_COMPILER}")
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES LSS_CXX_COMPILER)

@@ -1,0 +1,314 @@
+name: Offline checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      upload_allure_results:
+        description: 'Upload raw allure-results archive (7-day retention) even on passing runs'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  standalone:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: 'pip'
+          cache-dependency-path: 'tests/requirements-test.txt'
+
+      - name: Install Python test and lint tools
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --no-cache-dir -r tests/requirements-test.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Install i686 MinGW-w64
+        uses: msys2/setup-msys2@v2
+        id: msys2
+        with:
+          msystem: MINGW32
+          suppress-deprecation-warnings: msystem-mingw32
+          install: >-
+            mingw-w64-i686-gcc
+            mingw-w64-i686-binutils
+            mingw-w64-ucrt-x86_64-lua51
+
+      - name: Cache native test FetchContent sources
+        uses: actions/cache@v6
+        with:
+          path: |
+            out/ci-fetch-cache/googletest-src
+            out/ci-fetch-cache/fmt-src
+            out/ci-fetch-cache/nlohmann_json-src
+            out/ci-fetch-cache/allurecpp-src
+            out/ci-fetch-cache/lss_lua51-src
+          key: lss-fetch-deps-v1-${{ hashFiles('cmake/AllureTests.cmake', 'tests/support/lua51/CMakeLists.txt') }}
+          restore-keys: |
+            lss-fetch-deps-v1-
+
+      - name: Run offline checks
+        id: checks
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cmake = (Get-Command cmake.exe -CommandType Application -TotalCount 1).Source
+          $ninja = (Get-Command ninja.exe -CommandType Application -TotalCount 1).Source
+          $python = (Get-Command python.exe -CommandType Application -TotalCount 1).Source
+          $ruff = (Get-Command ruff.exe -CommandType Application -TotalCount 1).Source
+          $mingwBin = Join-Path $env:MSYS2_LOCATION 'mingw32/bin'
+          $env:PATH = @((Split-Path $cmake), (Split-Path $ninja), (Split-Path $python),
+                        (Split-Path $ruff), $mingwBin, $env:PATH) -join [IO.Path]::PathSeparator
+          $compiler = Join-Path $mingwBin 'i686-w64-mingw32-g++.exe'
+          $lua51 = Join-Path $env:MSYS2_LOCATION 'ucrt64/bin/lua5.1.exe'
+          $ctest = Join-Path (Split-Path $cmake) 'ctest.exe'
+
+          $fetchCache = ([System.IO.Path]::GetFullPath((Join-Path (Get-Location) 'out/ci-fetch-cache'))).Replace('\', '/')
+          $cmakeArgs = @(
+            '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
+            "-DFETCHCONTENT_BASE_DIR=$fetchCache"
+          )
+          $cachedFetchDirs = @{
+            GOOGLETEST = "$fetchCache/googletest-src"
+            FMT = "$fetchCache/fmt-src"
+            NLOHMANN_JSON = "$fetchCache/nlohmann_json-src"
+            ALLURECPP = "$fetchCache/allurecpp-src"
+          }
+          foreach ($entry in $cachedFetchDirs.GetEnumerator()) {
+            if (Test-Path -LiteralPath (Join-Path $entry.Value 'CMakeLists.txt')) {
+              $cmakeArgs += "-DFETCHCONTENT_SOURCE_DIR_$($entry.Key)=$($entry.Value)"
+            }
+          }
+
+          $checkParams = @{
+            BuildDir = 'out/ci-offline'
+            Compiler = $compiler
+            CMake = $cmake
+            CTest = $ctest
+            Python = $python
+            Lua = $lua51
+            AllureResultsDir = 'out/ci-offline/allure-results'
+            CMakeArg = $cmakeArgs
+          }
+          $luaSrc = "$fetchCache/lss_lua51-src/src"
+          if (Test-Path -LiteralPath (Join-Path $luaSrc 'lua.h')) {
+            $checkParams['Lua51SourceDir'] = $luaSrc
+          }
+
+          ./scripts/run_offline_checks.ps1 @checkParams
+
+      - name: Write Allure 3 Step Summary and CI metadata
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -B scripts/write_allure_summary.py `
+            --results-dir out/ci-offline/allure-results `
+            --summary-file $env:GITHUB_STEP_SUMMARY `
+            --write-ci-metadata `
+            --checks-outcome "${{ steps.checks.outcome }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Allure results artifact (failure or manual request, 7-day retention)
+        if: >-
+          (failure() || (github.event_name == 'workflow_dispatch' && inputs.upload_allure_results == true)) &&
+          hashFiles('out/ci-offline/allure-results/*-result.json') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: allure-results-run-${{ github.run_number }}-${{ github.run_attempt }}
+          path: out/ci-offline/allure-results
+          retention-days: 7
+          compression-level: 9
+          if-no-files-found: ignore
+
+      - name: Stage Allure results for GitHub Pages deploy (1-day retention)
+        if: >-
+          always() &&
+          (!github.event.repository.private || vars.ENABLE_ALLURE_PAGES == 'true') &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch') &&
+          hashFiles('out/ci-offline/allure-results/*-result.json') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: allure-results-pages-handoff
+          path: out/ci-offline/allure-results
+          retention-days: 1
+          compression-level: 9
+          if-no-files-found: ignore
+
+  publish-allure-pages:
+    needs: standalone
+    if: >-
+      always() &&
+      needs.standalone.result != 'cancelled' &&
+      (!github.event.repository.private || vars.ENABLE_ALLURE_PAGES == 'true') &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages-allure-report
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download Allure results from test job
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: allure-results-pages-handoff
+          path: out/allure-results
+
+      - name: Check downloaded Allure results
+        id: results
+        run: |
+          if [ -d out/allure-results ] && [ -n "$(find out/allure-results -maxdepth 1 -name '*-result.json' -print -quit)" ]; then
+            echo "has_results=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_results=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping GitHub Pages Allure deployment: no result files produced by standalone job." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Configure GitHub Pages
+        id: pages
+        if: steps.results.outputs.has_results == 'true'
+        continue-on-error: true
+        uses: actions/configure-pages@v6
+
+      - name: Note unconfigured GitHub Pages in Step Summary
+        if: steps.results.outputs.has_results == 'true' && steps.pages.outcome != 'success'
+        run: |
+          {
+            echo "### Allure 3 GitHub Pages Deployment Skipped"
+            echo ""
+            echo "GitHub Pages is not enabled yet (\`Settings -> Pages -> Build and deployment -> Source: GitHub Actions\`); skipping live Allure 3 report deployment without failing CI."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up Node.js for Allure 3 CLI
+        if: steps.results.outputs.has_results == 'true' && steps.pages.outcome == 'success'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Cache Allure 3 CLI
+        if: steps.results.outputs.has_results == 'true' && steps.pages.outcome == 'success'
+        uses: actions/cache@v6
+        with:
+          path: out/allure-cli/node_modules
+          key: allure-cli-linux-3.34.1
+
+      - name: Install Allure 3 CLI if uncached
+        if: steps.results.outputs.has_results == 'true' && steps.pages.outcome == 'success'
+        run: |
+          if [ ! -x out/allure-cli/node_modules/.bin/allure ]; then
+            mkdir -p out/allure-cli
+            npm --prefix out/allure-cli install --no-save --no-audit --no-fund allure@3.34.1
+          fi
+
+      - name: Restore bounded Allure 3 history cache fallback
+        if: steps.results.outputs.has_results == 'true' && steps.pages.outcome == 'success'
+        uses: actions/cache@v6
+        with:
+          path: out/allure-history
+          key: allure-history-main-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            allure-history-main-
+
+      - name: Restore latest bounded history.jsonl from live GitHub Pages
+        if: steps.results.outputs.has_results == 'true' && steps.pages.outcome == 'success'
+        run: |
+          mkdir -p out/allure-history
+          BASE_URL="${{ steps.pages.outputs.base_url }}"
+          HISTORY_URL="${BASE_URL%/}/allure/history/history.jsonl"
+          if curl -fsSL --max-time 15 "$HISTORY_URL" -o out/allure-history/pages-history.jsonl; then
+            python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          candidate = Path("out/allure-history/pages-history.jsonl")
+          target = Path("out/allure-history/history.jsonl")
+          try:
+              lines = [line for line in candidate.read_text(encoding="utf-8").splitlines() if line.strip()]
+              if lines and all(isinstance(json.loads(line), dict) for line in lines):
+                  target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                  print(f"Restored {len(lines)} run(s) from live Pages history.jsonl")
+          except (OSError, UnicodeDecodeError, ValueError):
+              print("Ignoring invalid live history.jsonl response; keeping cached history if present.")
+          finally:
+              candidate.unlink(missing_ok=True)
+          PY
+          else
+            echo "Live history.jsonl not present yet; keeping cached fallback if present."
+            rm -f out/allure-history/pages-history.jsonl
+          fi
+
+      - name: Update executor reportUrl and generate multi-file Allure 3 report
+        if: steps.results.outputs.has_results == 'true' && steps.pages.outcome == 'success'
+        env:
+          ALLURE_REPORT_OUTPUT: out/allure-report
+          ALLURE_HISTORY_PATH: out/allure-history/history.jsonl
+          ALLURE_HISTORY_LIMIT: '30'
+          ALLURE_APPEND_HISTORY: '1'
+          ALLURE_SINGLE_FILE: '0'
+        run: |
+          BASE_URL="${{ steps.pages.outputs.base_url }}"
+          python3 -B scripts/write_allure_summary.py \
+            --results-dir out/allure-results \
+            --write-ci-metadata \
+            --report-url "${BASE_URL%/}/allure/" > /dev/null
+          ./out/allure-cli/node_modules/.bin/allure generate out/allure-results \
+            --clean \
+            --config allurerc.mjs \
+            --output out/allure-report
+          rm -rf out/pages-site
+          mkdir -p out/pages-site/allure
+          cp -a site/. out/pages-site/
+          cp -a out/allure-report/. out/pages-site/allure/
+          mkdir -p out/pages-site/allure/history
+          if [ -f out/allure-history/history.jsonl ]; then
+            cp out/allure-history/history.jsonl out/pages-site/allure/history/history.jsonl
+          fi
+          touch out/pages-site/.nojekyll
+
+      - name: Upload Allure 3 GitHub Pages artifact
+        if: steps.results.outputs.has_results == 'true' && steps.pages.outcome == 'success'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: out/pages-site
+
+      - name: Deploy Allure 3 report to GitHub Pages
+        id: deployment
+        if: steps.results.outputs.has_results == 'true' && steps.pages.outcome == 'success'
+        uses: actions/deploy-pages@v5
+
+      - name: Publish live Allure 3 URL in Step Summary
+        if: steps.results.outputs.has_results == 'true' && steps.pages.outcome == 'success'
+        run: |
+          HIST_COUNT=0
+          if [ -f out/allure-history/history.jsonl ]; then
+            HIST_COUNT=$(wc -l < out/allure-history/history.jsonl | tr -d ' ')
+          fi
+          PAGE_URL="${{ steps.deployment.outputs.page_url }}"
+          PAGE_URL="${PAGE_URL%/}/"
+          {
+            echo "### Published GitHub Pages Site & Allure 3 Report"
+            echo ""
+            echo "- **Player Website:** [${PAGE_URL}](${PAGE_URL})"
+            echo "- **Allure 3 Report:** [${PAGE_URL}allure/](${PAGE_URL}allure/)"
+            echo "- **Retained trend history:** ${HIST_COUNT} run(s) (rolling cap: 30 runs in \`history.jsonl\`, no \`gh-pages\` git bloat)"
+          } >> "$GITHUB_STEP_SUMMARY"

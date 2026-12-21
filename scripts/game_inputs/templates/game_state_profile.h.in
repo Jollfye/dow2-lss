@@ -1,0 +1,73 @@
+#ifndef LSS_GAME_STATE_BUILD_PROFILE_H
+#define LSS_GAME_STATE_BUILD_PROFILE_H
+
+namespace lss::game_state {
+
+static const unsigned kAnalysedImageBase   = 0x00400000u;
+static const unsigned kExpectedTimeDate    = 0x57080767u;
+static const unsigned kExpectedSizeOfImage = 0x01375000u;
+static const unsigned kExpectedChecksum    = 0x012D37BFu;
+static const char     kExpectedModuleName[] = "DOW2.exe";
+static const char     kExpectedSha256[] =
+    "4CE6423D3D97528A784EDE2A16BB9B671AAC221FDDE1FDDEE5BD060CFD38A50E";
+
+static const unsigned kGi_Flags            = 0x000;
+static const unsigned kGi_SlotArray        = 0x810;
+static const unsigned kGi_SlotCount        = 0x814;
+static const unsigned kGi_Seed             = 0xD78;
+static const unsigned kGi_AutoTeams        = 0xD7C;
+static const unsigned kGi_Ffa              = 0xD7D;
+static const unsigned kGi_TeamsByRace      = 0xD7E;
+static const unsigned kGi_TeamCount        = 0xD80;
+static const unsigned kGi_Unidentified118  = 0x118;
+
+static const unsigned kSlotStride          = 0xA8;
+static const unsigned kSlot_PlayerType     = 0x00;
+static const unsigned kSlot_UserId         = 0x60;
+static const unsigned kSlot_Team           = 0x58;
+static const unsigned kSlot_IsReady        = 0xA0;
+static const unsigned kMaxSlotsToWalk      = 64;
+
+static const int kValidateSentinel = 22;
+
+enum SiteId {
+    SITE_VALIDATE_ENTRY = 0,
+    SITE_COUNT
+};
+
+enum SiteKind {
+    KIND_LINEAR = 0
+};
+
+struct SiteDesc {
+    SiteId       id;
+    const char*  name;
+    unsigned     va;
+    SiteKind     kind;
+    unsigned     steal;
+    const char*  expected;
+    unsigned     target_va;
+};
+
+static const SiteDesc kSites[SITE_COUNT] = {
+    { SITE_VALIDATE_ENTRY, "validate_entry", 0x0041A271u, KIND_LINEAR, 17,
+      "@SITE_VALIDATE_ENTRY@", 0 },
+};
+
+static const unsigned kValidateBodyVa   = 0x0041A282u;
+static const unsigned kSehPrologHelper  = 0x00DAAED4u;
+static const unsigned kRetFromWrapper   = 0x0041A26Du;
+static const unsigned kRetFromStartGame = 0x0045BA3Fu;
+static const unsigned kRetFromOther     = 0x0040758Bu;
+
+static const unsigned kWrapperVa        = 0x0041A25Bu;
+static const unsigned kWrapperReturnOff = 20;
+static const char     kWrapperBytes[] =
+    "@WRAPPER_BYTES@";
+
+static const unsigned kForbiddenVa[2] = { 0x0053D277u, 0x00446167u };
+static const unsigned kForbiddenSlack  = 16;
+
+} // namespace lss::game_state
+
+#endif // LSS_GAME_STATE_BUILD_PROFILE_H

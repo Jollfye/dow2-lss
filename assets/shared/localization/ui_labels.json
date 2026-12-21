@@ -1,0 +1,17 @@
+{
+  "schema": "lss-owned-english-ui-labels-v1",
+  "entries": [
+    {"key":"companion.random","id":65001007,"text":"RANDOM"},
+    {"key":"companion.custom","id":65001008,"text":"CUSTOM"},
+    {"key":"companion.empty","id":65001009,"text":"EMPTY"},
+    {"key":"companion.open","id":65001010,"text":"OPEN"},
+    {"key":"local.description","id":65001011,"text":"Face relentless waves of enemies, alone or alongside your companions. Hold your ground and fight to the last. How long will you survive?"},
+    {"key":"final_stand.local_map_prompt","id":65002001,"text":"Choose a map and press Start to begin."},
+    {"key":"final_stand.local_start_tooltip","id":65002011,"text":"Start a match on the selected map."},
+    {"key":"invite.copy_link_tooltip","id":65001023,"text":"Copy invite link"},
+    {"key":"invite.link_copied_tooltip","id":65001024,"text":"Link copied!"},
+    {"key":"invite.stale_lobby_title","id":65001025,"text":"Lobby Unavailable"},
+    {"key":"invite.stale_lobby_body","id":65001026,"text":"This lobby no longer exists or is already closed."},
+    {"key":"party.host_indicator_tooltip","id":65001027,"text":"Party host indicator."}
+  ]
+}

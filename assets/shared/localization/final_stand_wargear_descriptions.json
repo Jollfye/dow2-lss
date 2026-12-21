@@ -1,0 +1,7 @@
+{
+  "schema": "lss-owned-english-wargear-descriptions-v1",
+  "entries": [
+    {"key":"final_stand.wargear.acc_valk_reinforce","id":65002023,"text":"Ornate regalia of an Astra Militarum Lord General. Inspires elite Tempestus Scions to replace standard Guardsmen in your retinue, equips deployed bunkers with medical facilities, extends Artillery Barrage, and grants Imperial allies a global Rocket Run."},
+    {"key":"final_stand.wargear.nec_glyph_combat","id":65002024,"text":"An ancient necrodermis glyph etched with the bleak resonance of the Pariahs. Empowers the Overlord and nearby allies, increasing melee damage by 15% within a radius of 15."}
+  ]
+}

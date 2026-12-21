@@ -1,0 +1,302 @@
+if _G.LssAbilityTargetingInstalled then return end
+_G.LssAbilityTargetingInstalled = true
+
+Survive = Survive or {}
+Survive.Targeting = Survive.Targeting or {}
+local Targeting = Survive.Targeting
+
+local function LssTgtSquadMatchesType(squad, typeName)
+	if squad == nil or type(Entity_IsOfType) ~= "function" or type(Squad_EntityAt) ~= "function" then
+		return false
+	end
+	if type(Squad_Count) == "function" and Squad_Count(squad) <= 0 then
+		return false
+	end
+	local entity = Squad_EntityAt(squad, 0)
+	if entity == nil then return false end
+	local ok, res = pcall(Entity_IsOfType, entity, typeName)
+	return ok and res == true
+end
+
+local function LssTgtSquadMatchesAnyType(squad, typeList)
+	if type(typeList) ~= "table" then return false end
+	for _, t in ipairs(typeList) do
+		if LssTgtSquadMatchesType(squad, t) then
+			return true
+		end
+	end
+	return false
+end
+
+local function LssTgtSameSquad(a, b)
+	if a == nil or b == nil then return false end
+	if a == b then return true end
+	if type(Squad_GetGameID) == "function" then
+		return Squad_GetGameID(a) == Squad_GetGameID(b)
+	end
+	return false
+end
+
+local function LssTgtSquadHpPct(squad)
+	if squad == nil then return 1.0 end
+	if type(Squad_GetHealthPercentage) == "function" then
+		local ok, pct = pcall(Squad_GetHealthPercentage, squad)
+		if ok and type(pct) == "number" then return pct end
+	end
+	if type(Squad_GetHealth) == "function" and type(Squad_GetHealthMax) == "function" then
+		local okCur, cur = pcall(Squad_GetHealth, squad)
+		local okMax, maxHp = pcall(Squad_GetHealthMax, squad)
+		if okCur and okMax and type(cur) == "number" and type(maxHp) == "number" and maxHp > 0 then
+			return cur / maxHp
+		end
+	end
+	if type(Squad_GetHealth) == "function" then
+		local ok, hp = pcall(Squad_GetHealth, squad)
+		if ok and type(hp) == "number" then return hp end
+	end
+	return 1.0
+end
+
+local function LssTgtSquadEnergy(squad)
+	if squad == nil then return nil end
+	if type(Squad_GetEnergy) == "function" then
+		local ok, energy = pcall(Squad_GetEnergy, squad)
+		if ok and type(energy) == "number" then return energy end
+	end
+	return nil
+end
+
+local function LssTgtSelfSquad(self)
+	if type(self) == "table" and self.sgroup ~= nil and SGroup_CountSpawned(self.sgroup) > 0 then
+		return SGroup_GetSpawnedSquadAt(self.sgroup, 1)
+	end
+	return nil
+end
+
+function Targeting.FindEnemyExcluding(self, params)
+	params = params or {}
+	if type(Targeting.GetAllNearbyEnemies) ~= "function" then return false end
+	local tempSG = Targeting.GetAllNearbyEnemies(self, params)
+	if not tempSG or SGroup_CountSpawned(tempSG) <= 0 then
+		if tempSG and type(Util_GroupDelete) == "function" then Util_GroupDelete(tempSG) end
+		return false
+	end
+
+	local valid = {}
+	local count = SGroup_CountSpawned(tempSG)
+	for i = 1, count do
+		local sq = SGroup_GetSpawnedSquadAt(tempSG, i)
+		if sq ~= nil then
+			local conscious = (params.consciousOnly == false) or (type(Squad_IsAnyConscious) ~= "function") or Squad_IsAnyConscious(sq)
+			local matchesRequired = (type(params.requireTypes) ~= "table") or LssTgtSquadMatchesAnyType(sq, params.requireTypes)
+			if conscious and matchesRequired and not LssTgtSquadMatchesAnyType(sq, params.excludeTypes) then
+				table.insert(valid, sq)
+			end
+		end
+	end
+
+	if #valid == 0 or (params.minimum ~= nil and params.minimum > 0 and #valid < params.minimum) then
+		if type(Util_GroupDelete) == "function" then Util_GroupDelete(tempSG) end
+		return false
+	end
+
+	local chosen = nil
+	if params.preferClosest then
+		local origin = Util_GetPosition(self.sgroup)
+		local bestDist = 999999
+		for _, sq in ipairs(valid) do
+			local d = World_DistancePointToPoint(origin, Util_GetPosition(sq))
+			if d < bestDist then
+				bestDist = d
+				chosen = sq
+			end
+		end
+	else
+		chosen = valid[World_GetRand(1, #valid)]
+	end
+
+	if type(Util_GroupDelete) == "function" then Util_GroupDelete(tempSG) end
+	if chosen == nil then return false end
+	return Util_CreateGroup("lss_tgt_enemy_" .. tostring(self), chosen)
+end
+
+function Targeting.FindAllyExcluding(self, params)
+	params = params or {}
+	if type(Targeting.FindAllAllies) ~= "function" then return false end
+	local tempSG = Targeting.FindAllAllies(self, params)
+	if not tempSG or SGroup_CountSpawned(tempSG) <= 0 then
+		if tempSG and type(Util_GroupDelete) == "function" then Util_GroupDelete(tempSG) end
+		return false
+	end
+
+	local selfSq = params.excludeSelf and LssTgtSelfSquad(self) or nil
+	local valid = {}
+	local count = SGroup_CountSpawned(tempSG)
+	for i = 1, count do
+		local sq = SGroup_GetSpawnedSquadAt(tempSG, i)
+		if sq ~= nil and (selfSq == nil or not LssTgtSameSquad(sq, selfSq)) then
+			local conscious = (type(Squad_IsAnyConscious) ~= "function") or Squad_IsAnyConscious(sq)
+			if conscious and not LssTgtSquadMatchesAnyType(sq, params.excludeTypes) then
+				table.insert(valid, sq)
+			end
+		end
+	end
+
+	if #valid == 0 then
+		if type(Util_GroupDelete) == "function" then Util_GroupDelete(tempSG) end
+		return false
+	end
+
+	local chosen = nil
+	if params.which == "MostDamaged" then
+		local maxHpLimit = params.maxHealth or 0.92
+		local bestPct = maxHpLimit + 0.0001
+		for _, sq in ipairs(valid) do
+			local pct = LssTgtSquadHpPct(sq)
+			if pct <= maxHpLimit and pct < bestPct then
+				bestPct = pct
+				chosen = sq
+			end
+		end
+	elseif params.which == "LowestEnergy" then
+		local maxEnergyLimit = params.maxEnergyAbs or 65
+		local bestEnergy = maxEnergyLimit + 0.0001
+		for _, sq in ipairs(valid) do
+			local energy = LssTgtSquadEnergy(sq)
+			if energy ~= nil and energy <= maxEnergyLimit and energy < bestEnergy then
+				bestEnergy = energy
+				chosen = sq
+			end
+		end
+	else
+		chosen = valid[World_GetRand(1, #valid)]
+	end
+
+	if type(Util_GroupDelete) == "function" then Util_GroupDelete(tempSG) end
+	if chosen == nil then return false end
+	return Util_CreateGroup("lss_tgt_ally_" .. tostring(self), chosen)
+end
+
+function Targeting.FindAllyVehicle(self, params)
+	params = params or {}
+	if type(Targeting.FindAllAllies) ~= "function" then return false end
+	local searchParams = { distance = params.distance or 25 }
+	local tempSG = Targeting.FindAllAllies(self, searchParams)
+	local bestPct = (params.maxHealth or 0.90) + 0.0001
+	local bestSq = nil
+	local bestEnt = nil
+	local bpFilter = (type(params.blueprintContains) == "string" and string.lower(params.blueprintContains)) or nil
+
+	if tempSG and SGroup_CountSpawned(tempSG) > 0 then
+		local count = SGroup_CountSpawned(tempSG)
+		for i = 1, count do
+			local sq = SGroup_GetSpawnedSquadAt(tempSG, i)
+			if sq ~= nil then
+				local conscious = (type(Squad_IsAnyConscious) ~= "function") or Squad_IsAnyConscious(sq)
+				local isVeh = LssTgtSquadMatchesType(sq, "vehicle")
+				local isBldg = (params.includeBuildings == true) and
+					(LssTgtSquadMatchesType(sq, "building_defence") or LssTgtSquadMatchesType(sq, "turret"))
+				local isHero = (params.excludeHero == true) and LssTgtSquadMatchesType(sq, "hero")
+				local bpOk = true
+				if bpFilter ~= nil and type(Squad_GetBlueprintName) == "function" then
+					local okBp, bp = pcall(Squad_GetBlueprintName, sq)
+					bpOk = okBp and type(bp) == "string" and (string.find(string.lower(bp), bpFilter, 1, true) ~= nil)
+				end
+				if conscious and (isVeh or isBldg) and not isHero and bpOk then
+					local pct = LssTgtSquadHpPct(sq)
+					if pct <= (params.maxHealth or 0.90) and pct < bestPct then
+						bestPct = pct
+						bestSq = sq
+					end
+				end
+			end
+		end
+	end
+	if tempSG and type(Util_GroupDelete) == "function" then Util_GroupDelete(tempSG) end
+
+	if params.returnEntity == true and params.includeBuildings == true and
+		type(Team_GetAllEntitiesNearMarker) == "function" and type(EGroup_Create) == "function" then
+		local team = Util_GetTeam(self.sgroup)
+		local tempEG = EGroup_Create("")
+		Team_GetAllEntitiesNearMarker(team, tempEG, SGroup_GetPosition(self.sgroup), params.distance or 25)
+		local eCount = EGroup_CountSpawned(tempEG)
+		for i = 1, eCount do
+			local ent = EGroup_GetSpawnedEntityAt(tempEG, i)
+			if ent ~= nil and type(Entity_IsOfType) == "function" then
+				local okB, isB = pcall(Entity_IsOfType, ent, "building_defence")
+				local okT, isT = pcall(Entity_IsOfType, ent, "turret")
+				if (okB and isB) or (okT and isT) then
+					local pct = 1.0
+					if type(Entity_GetHealthPercentage) == "function" then
+						local okP, val = pcall(Entity_GetHealthPercentage, ent)
+						if okP and type(val) == "number" then pct = val end
+					elseif type(Entity_GetHealth) == "function" and type(Entity_GetHealthMax) == "function" then
+						local okC, c = pcall(Entity_GetHealth, ent)
+						local okM, m = pcall(Entity_GetHealthMax, ent)
+						if okC and okM and type(c) == "number" and type(m) == "number" and m > 0 then pct = c / m end
+					end
+					if pct <= (params.maxHealth or 0.90) and pct < bestPct then
+						bestPct = pct
+						bestEnt = ent
+						bestSq = nil
+					end
+				end
+			end
+		end
+		if type(Util_GroupDelete) == "function" then pcall(Util_GroupDelete, tempEG) end
+	end
+
+	if params.returnEntity == true then
+		local chosenEnt = bestEnt
+		if chosenEnt == nil and bestSq ~= nil and Squad_Count(bestSq) > 0 then
+			chosenEnt = Squad_EntityAt(bestSq, 0)
+		end
+		if chosenEnt == nil then return false end
+		if type(EGroup_CreateIfNotFound) == "function" then
+			local outEG = EGroup_CreateIfNotFound("lss_tgt_veh_ent_" .. tostring(self))
+			if type(EGroup_Clear) == "function" then
+				EGroup_Clear(outEG)
+			end
+			EGroup_Add(outEG, chosenEnt)
+			return outEG
+		end
+		if type(EGroup_Create) == "function" then
+			local outEG = EGroup_Create("")
+			EGroup_Add(outEG, chosenEnt)
+			return outEG
+		end
+		if bestSq ~= nil then
+			return Util_CreateGroup("lss_tgt_veh_" .. tostring(self), bestSq)
+		end
+		return false
+	end
+
+	if bestSq == nil then return false end
+	return Util_CreateGroup("lss_tgt_veh_" .. tostring(self), bestSq)
+end
+
+function Targeting.FindResurrectionOrbPosition(self, params)
+	params = params or {}
+	if type(Targeting.FindAllAllies) == "function" then
+		local tempSG = Targeting.FindAllAllies(self, { distance = params.distance or 45 })
+		if tempSG and SGroup_CountSpawned(tempSG) > 0 then
+			local selfSq = LssTgtSelfSquad(self)
+			local count = SGroup_CountSpawned(tempSG)
+			for i = 1, count do
+				local sq = SGroup_GetSpawnedSquadAt(tempSG, i)
+				if sq ~= nil and (selfSq == nil or not LssTgtSameSquad(sq, selfSq)) and
+					type(Squad_IsAnyConscious) == "function" and not Squad_IsAnyConscious(sq) then
+					local pos = Util_GetPosition(sq)
+					if type(Util_GroupDelete) == "function" then Util_GroupDelete(tempSG) end
+					if pos ~= nil then return pos end
+					break
+				end
+			end
+		end
+		if tempSG and type(Util_GroupDelete) == "function" then Util_GroupDelete(tempSG) end
+	end
+	if type(Targeting.SelfRandomOffset) == "function" then
+		return Targeting.SelfRandomOffset(self, { distance = 5, offset = 2 })
+	end
+	return false
+end

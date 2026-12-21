@@ -1,0 +1,933 @@
+-- Embedded configured-use receiver; generated from the hash-checked bridge table.
+-- bridge: @TABLE_NAME@ sha256=@TABLE_SHA256@
+-- Runtime payload: v1|generation|freeze_generation|world_slot|hero_token|level|count|ordinal,ordinal,...
+-- Local host payload: h1|generation|freeze_generation|mode|hero_token|level|count|ordinal,ordinal,...
+-- A count of zero has the publisher's final empty field (v1|...|0|).
+-- The stock GetHero result is captured once before parsing; only its wargear list can change.
+if (type(Survive) ~= "table") then return false end
+if (type(Survive.Player) ~= "table" or type(Survive.Unit) ~= "table") then return false end
+if (Survive.LSSConfiguredLoadoutV1Installed == true) then return true end
+if (type(Survive.Player.GetHero) ~= "function" or
+    type(Survive.Unit.SpawnSetup) ~= "function") then return false end
+
+Survive.configuredGearHeroes = {
+@HERO_ROWS@
+}
+Survive.configuredGearByOrdinal = {
+@ITEM_ROWS@
+}
+Survive.configuredGearMaxOrdinal = @MAX_ORDINAL@
+Survive.loadoutStock = {}
+Survive.loadoutRequested = {}
+Survive.loadoutEquipped = {}
+Survive.loadoutDeclared = {}
+Survive.loadoutRefusal = {}
+Survive.loadoutMeta = {}
+Survive.paintReportAttempts = {}
+Survive.paintReportResults = {}
+Survive.armyPainterByPlayerID = {}
+
+function Survive.ConfiguredUseItems(items)
+    return table.concat(items, ",")
+end
+
+function Survive.ConfiguredUseSlotOf(player)
+    if (player == nil) then return nil end
+    for i = 1, World_GetPlayerCount() do
+        if (Player_GetID(World_GetPlayerAt(i)) == Player_GetID(player)) then
+            return i
+        end
+    end
+    return nil
+end
+
+-- Resolve the target in the mission's own player identity space. The native
+-- frozen value supplies the local-host role, never a numbered player slot.
+function Survive.ConfiguredUseIsLocalHuman(player)
+    local hostWorldSlot = _G["LSS_HostWorldSlotV1"]
+    if (type(hostWorldSlot) == "string" and hostWorldSlot == "1") then
+        if (player == nil or type(Misc_IsHumanPlayer) ~= "function") then return false end
+        local ok, result = pcall(function()
+            if (not Misc_IsHumanPlayer(player)) then return false end
+            return Survive.ConfiguredUseSlotOf(player) == 1
+        end)
+        return ok and result == true
+    end
+    if (player == nil or type(Misc_IsHumanPlayer) ~= "function" or
+        type(Game_HasLocalPlayer) ~= "function" or type(Game_GetLocalPlayer) ~= "function" or
+        type(Player_GetID) ~= "function") then return false end
+    local ok, result = pcall(function()
+        if (not Misc_IsHumanPlayer(player) or not Game_HasLocalPlayer()) then return false end
+        local localPlayer = Game_GetLocalPlayer()
+        if (localPlayer == nil) then return false end
+        local playerId, localId = Player_GetID(player), Player_GetID(localPlayer)
+        return type(playerId) == "number" and type(localId) == "number" and playerId == localId
+    end)
+    return ok and result == true
+end
+
+function Survive.ConfiguredUseIsGuestHuman(player)
+    local guestWorldSlot = _G["LSS_GuestWorldSlotV1"]
+    if (type(guestWorldSlot) ~= "string" or guestWorldSlot ~= "2") then return false end
+    if (player == nil or type(Misc_IsHumanPlayer) ~= "function") then return false end
+    local ok, result = pcall(function()
+        if (not Misc_IsHumanPlayer(player)) then return false end
+        return Survive.ConfiguredUseSlotOf(player) == 2
+    end)
+    return ok and result == true
+end
+
+function Survive.ConfiguredUseIsGuest2Human(player)
+    local guestWorldSlot = _G["LSS_Guest2WorldSlotV1"]
+    if (type(guestWorldSlot) ~= "string" or guestWorldSlot ~= "3") then return false end
+    if (player == nil or type(Misc_IsHumanPlayer) ~= "function") then return false end
+    local ok, result = pcall(function()
+        if (not Misc_IsHumanPlayer(player)) then return false end
+        return Survive.ConfiguredUseSlotOf(player) == 3
+    end)
+    return ok and result == true
+end
+
+-- Only the actual stock clone may choose a page. Ambiguous roster entries
+-- refuse the host override even if one happens to carry a valid payload.
+function Survive.ConfiguredUseUniqueHeroForSbp(actual)
+    if (type(actual) ~= "string" or actual == "") then return nil end
+    local token, page, match = nil, nil, nil
+    for candidateToken, hero in pairs(Survive.configuredGearHeroes) do
+        if (type(hero) == "table" and hero.sbp == actual) then
+            if (token ~= nil or type(candidateToken) ~= "string" or
+                type(hero.page) ~= "number" or hero.page < 0 or hero.page > 7 or
+                hero.page ~= math.floor(hero.page)) then return nil end
+            token, page, match = candidateToken, hero.page, hero
+        end
+    end
+    return token, page, match
+end
+
+function Survive.ConfiguredUseU32(value)
+    if (type(value) ~= "string") then return nil end
+    if (string.find(value, "^%d+$") == nil) then return nil end
+    local n = tonumber(value)
+    if (n == nil or n < 0 or n > 4294967295) then return nil end
+    return n
+end
+
+function Survive.ConfiguredUseSplit(payload)
+    local fields = { }
+    local start = 1
+    while true do
+        local first, last = string.find(payload, "|", start, true)
+        if (first == nil) then
+            table.insert(fields, string.sub(payload, start))
+            break
+        end
+        table.insert(fields, string.sub(payload, start, first - 1))
+        start = last + 1
+    end
+    return fields
+end
+
+function Survive.ConfiguredUseSplitOrdinals(value)
+    local ordinals = { }
+    local start = 1
+    while true do
+        local first, last = string.find(value, ",", start, true)
+        if (first == nil) then
+            table.insert(ordinals, string.sub(value, start))
+            break
+        end
+        table.insert(ordinals, string.sub(value, start, first - 1))
+        start = last + 1
+    end
+    return ordinals
+end
+
+function Survive.ConfiguredUseDecode(payload, slot, target)
+    if (type(payload) ~= "string") then return nil, "payload_not_string" end
+    if (string.len(payload) > 256) then return nil, "payload_too_long" end
+    local fields = Survive.ConfiguredUseSplit(payload)
+    if (#fields ~= 8) then return nil, "payload_field_count_mismatch" end
+    local isHumanTarget = (target == "host" or target == "guest" or target == "guest2")
+    if ((isHumanTarget and fields[1] ~= "h1") or
+        (not isHumanTarget and fields[1] ~= "v1")) then return nil, "payload_version" end
+    local generation = Survive.ConfiguredUseU32(fields[2])
+    local freeze_generation = Survive.ConfiguredUseU32(fields[3])
+    local world_slot = Survive.ConfiguredUseU32(fields[4])
+    if (generation == nil or freeze_generation == nil) then
+        return nil, "payload_generation_invalid"
+    end
+    if (isHumanTarget) then
+        if (world_slot ~= 1 and world_slot ~= 2) then return nil, "payload_mode_invalid" end
+    else
+        if (world_slot ~= 2 and world_slot ~= 3) then return nil, "payload_slot_invalid" end
+        if (world_slot ~= slot) then return nil, "payload_slot_mismatch" end
+    end
+    local hero_token = fields[5]
+    local hero = Survive.configuredGearHeroes[hero_token]
+    if (hero == nil) then return nil, "payload_hero_unknown" end
+    local level = Survive.ConfiguredUseU32(fields[6])
+    if (level == nil or level < 1 or level > 20) then
+        return nil, "payload_level_invalid"
+    end
+    local count = Survive.ConfiguredUseU32(fields[7])
+    if (count == nil or count > 7) then return nil, "payload_count_invalid" end
+    local ordinal_fields = { }
+    if (count == 0) then
+        if (fields[8] ~= "") then return nil, "payload_ordinal_count_mismatch" end
+    else
+        if (fields[8] == "") then return nil, "payload_ordinal_count_mismatch" end
+        ordinal_fields = Survive.ConfiguredUseSplitOrdinals(fields[8])
+        if (#ordinal_fields ~= count) then
+            return nil, "payload_ordinal_count_mismatch"
+        end
+    end
+    local ordinals = { }
+    local wargear = { }
+    local seen = { }
+    for i = 1, count do
+        local ordinal = Survive.ConfiguredUseU32(ordinal_fields[i])
+        if (ordinal == nil or ordinal > Survive.configuredGearMaxOrdinal) then
+            return nil, "payload_ordinal_invalid"
+        end
+        if (seen[ordinal] == true) then return nil, "payload_duplicate_ordinal" end
+        seen[ordinal] = true
+        local item = Survive.configuredGearByOrdinal[ordinal]
+        if (item == nil) then return nil, "payload_ordinal_unmapped" end
+        if (item.host_only and target ~= "host") then return nil, "payload_ordinal_host_only" end
+        if (item.page ~= hero.page or item.hero_token ~= hero_token) then
+            return nil, "payload_ordinal_other_hero"
+        end
+        if (item.level > level) then return nil, "payload_ordinal_above_level" end
+        table.insert(ordinals, tostring(ordinal))
+        table.insert(wargear, item.blueprint)
+    end
+    return { generation = generation, freeze_generation = freeze_generation,
+             world_slot = world_slot, hero_token = hero_token, hero = hero, level = level,
+             ordinals = ordinals, wargear = wargear }, nil
+end
+
+function Survive.ConfiguredUseRefuse(slot, why)
+    if (slot ~= nil) then
+        Survive.loadoutDeclared[slot] = false
+        Survive.loadoutRefusal[slot] = why
+        Survive.loadoutRequested[slot] = "SURVIVE_LOADOUT_REQUESTED slot="..tostring(slot)..
+            " source=refused refusal="..why
+    end
+    print("SURVIVE_CONFIGURED_GEAR_REFUSED slot="..tostring(slot).." why="..why)
+end
+
+function Survive.ConfiguredUseCaptureStock(unit, slot)
+    local items = { }
+    local sbp = "none"
+    if (unit ~= nil and type(unit.data) == "table") then
+        sbp = tostring(unit.data.sbp)
+        if (type(unit.data.wargear) == "table") then
+            for i = 1, #unit.data.wargear do
+                table.insert(items, tostring(unit.data.wargear[i]))
+            end
+        end
+    end
+    local list = Survive.ConfiguredUseItems(items)
+    if (slot ~= nil) then
+        Survive.loadoutStock[slot] = "SURVIVE_LOADOUT_STOCK slot="..tostring(slot)..
+            " source=stock sbp="..sbp.." count="..tostring(#items).." items="..list
+        Survive.loadoutRequested[slot] = "SURVIVE_LOADOUT_REQUESTED slot="..tostring(slot)..
+            " source=stock generation=none freeze_generation=none hero_token=none level=none ordinals=none"..
+            " sbp="..sbp.." count="..tostring(#items).." items="..list
+        Survive.loadoutDeclared[slot] = false
+        print(Survive.loadoutStock[slot])
+        print(Survive.loadoutRequested[slot])
+    end
+    return items, sbp
+end
+
+-- The stock random Necron list contains one unavailable melee blueprint.  Use
+-- the catalogue's level-one Necron melee item already present in that list.
+-- The native gate binds this exception to the current frozen RANDOM companion.
+function Survive.ConfiguredUseRepairRandomGear(unit, slot)
+    if (slot ~= 2 and slot ~= 3) then return end
+    if (unit == nil or type(unit.data) ~= "table" or
+        type(unit.data.wargear) ~= "table") then return end
+    local hero = Survive.configuredGearHeroes["necron_overlord"]
+    local fallback = Survive.configuredGearByOrdinal[228]
+    if (type(hero) ~= "table" or unit.data.sbp ~= hero.sbp or
+        type(fallback) ~= "table" or fallback.hero_token ~= "necron_overlord" or
+        fallback.page ~= 7 or fallback.level ~= 1 or
+        fallback.blueprint ~= "wargear\\wargear\\core\\race_necron\\weapon_melee\\survive\\nec_warscythe_standard") then return end
+    local missing = "wargear\\wargear\\core\\race_necron\\weapon_melee\\survive\\overlord_warscythe_scythe"
+    local missingCount = 0
+    local hasFallback = false
+    for i = 1, #unit.data.wargear do
+        if (unit.data.wargear[i] == missing) then missingCount = missingCount + 1 end
+        if (unit.data.wargear[i] == fallback.blueprint) then hasFallback = true end
+    end
+    if (missingCount ~= 1 or hasFallback) then return end
+    local allowed = _G["LSSConfiguredLoadoutAllowedV1"]
+    if (type(allowed) ~= "function" or
+        allowed(tostring(slot), "random_gear_repair_v1") ~= true) then return end
+
+    local items = { }
+    for i = 1, #unit.data.wargear do
+        local item = unit.data.wargear[i]
+        if (item == missing) then item = fallback.blueprint end
+        table.insert(items, item)
+    end
+    unit.data.wargear = items
+    Survive.loadoutRequested[slot] = "SURVIVE_LOADOUT_REQUESTED slot="..tostring(slot)..
+        " source=random_gear_fallback generation=none freeze_generation=none hero_token=necron_overlord"..
+        " level=none ordinals=none sbp="..hero.sbp..
+        " count="..tostring(#items).." items="..Survive.ConfiguredUseItems(items)
+    print(Survive.loadoutRequested[slot])
+end
+
+local function randomGearGroup(path)
+    if string.find(path, "\\weapon_melee\\", 1, true) or
+       string.find(path, "\\weapon_ranged\\", 1, true) then return "hands" end
+    if string.find(path, "\\armor\\", 1, true) then return "armor" end
+end
+
+-- Keep the stock roll and its hero. A locked item in either hand replaces the
+-- complete weapon set, so stock pair/exclusive rules also hold for defaults.
+local function useRandomGearLevel(unit, slot)
+    local text = _G["LSS_RandomGearLevelV1_"..tostring(slot)]
+    local level = Survive.ConfiguredUseU32(text)
+    local allowed = _G.LSSConfiguredLoadoutAllowedV1
+    if not level or level < 1 or level > 20 or type(allowed) ~= "function" or
+       allowed(tostring(slot), "random_gear_level_v1", text) ~= true then return end
+    if type(unit.data) ~= "table" or type(unit.data.wargear) ~= "table" then return end
+    local token = Survive.ConfiguredUseUniqueHeroForSbp(unit.data.sbp)
+    if not token then return end
+    local required, defaults = {}, {hands = {}, armor = {}}
+    for ordinal = 0, Survive.configuredGearMaxOrdinal do
+        local item = Survive.configuredGearByOrdinal[ordinal]
+        if item and item.hero_token == token and not item.host_only then
+            local path = item.blueprint
+            if not required[path] or item.level < required[path] then required[path] = item.level end
+            if item.level == 0 then
+                local group = randomGearGroup(path)
+                if group then table.insert(defaults[group], path) end
+            end
+        end
+    end
+    local replace, changed = {}, false
+    for _,path in ipairs(unit.data.wargear) do
+        if not required[path] or required[path] > level then
+            changed = true
+            local group = randomGearGroup(path)
+            if group then replace[group] = true end
+        end
+    end
+    if not changed then return end
+    local gear, restored = {}, {}
+    for _,path in ipairs(unit.data.wargear) do
+        local group = randomGearGroup(path)
+        if group and replace[group] then
+            if not restored[group] then
+                for _,fallback in ipairs(defaults[group]) do table.insert(gear, fallback) end
+                restored[group] = true
+            end
+        elseif required[path] and required[path] <= level then
+            table.insert(gear, path)
+        end
+    end
+    unit.data.wargear = gear
+    Survive.loadoutRequested[slot] = "SURVIVE_LOADOUT_REQUESTED slot="..tostring(slot)..
+        " source=random_level hero_token="..token.." level="..text.." count="..tostring(#gear)..
+        " items="..Survive.ConfiguredUseItems(gear)
+end
+
+local debrief = _G.LSSOpenDebriefV1
+if type(debrief) == "function" and type(Game_EndSP) == "function" then
+    local finish, pending = Game_EndSP, true
+    local function endMatch(...)
+        if pending then
+            pending = false
+            if Game_EndSP == endMatch then Game_EndSP = finish end
+            if _G.LSSOpenDebriefV1 == debrief then pcall(debrief) end
+        end
+        return finish(...)
+    end
+    Game_EndSP = endMatch
+end
+
+local function bindDebriefHero(slot, player, unit)
+    if slot and slot <= 3 and type(unit.data) == "table" then
+        local token = Survive.ConfiguredUseUniqueHeroForSbp(unit.data.sbp)
+        if token then debrief(tostring(slot), tostring(Player_GetID(player)), token) end
+    end
+end
+
+local SurviveConfiguredUseStockGetHero = Survive.Player.GetHero
+function Survive.Player:GetHero(player)
+    player = player or self.player
+    local unit = SurviveConfiguredUseStockGetHero(self, player)
+    local slot = Survive.ConfiguredUseSlotOf(player)
+    if (type(unit) ~= "table") then return unit end
+    if type(debrief) == "function" and _G.LSSOpenDebriefV1 == debrief then
+        pcall(bindDebriefHero, slot, player, unit)
+    end
+    Survive.ConfiguredUseCaptureStock(unit, slot)
+    local humanOk, human = pcall(Misc_IsHumanPlayer, player)
+    if (not humanOk) then return unit end
+    if (human) then
+        local target, loadoutPrefix = nil, nil
+        if (Survive.ConfiguredUseIsLocalHuman(player)) then
+            target, loadoutPrefix = "host", "LSS_HostLoadoutV1_"
+        elseif (Survive.ConfiguredUseIsGuestHuman(player)) then
+            target, loadoutPrefix = "guest", "LSS_GuestLoadoutV1_"
+        elseif (Survive.ConfiguredUseIsGuest2Human(player)) then
+            target, loadoutPrefix = "guest2", "LSS_Guest2LoadoutV1_"
+        else
+            return unit
+        end
+        if (type(unit) ~= "table" or type(unit.data) ~= "table" or
+            type(unit.data.sbp) ~= "string" or type(unit.data.wargear) ~= "table") then return unit end
+        local heroToken, page, hero = Survive.ConfiguredUseUniqueHeroForSbp(unit.data.sbp)
+        if (heroToken == nil) then return unit end
+        local payload = _G[loadoutPrefix..tostring(page)]
+        if (type(payload) ~= "string" or payload == "") then return unit end
+        local tuple = Survive.ConfiguredUseDecode(payload, nil, target)
+        if (tuple == nil or tuple.hero_token ~= heroToken or tuple.hero ~= hero or
+            tuple.hero.page ~= page or tuple.hero.sbp ~= unit.data.sbp) then return unit end
+        local allowed = _G["LSSConfiguredLoadoutAllowedV1"]
+        if (type(allowed) ~= "function" or allowed(target, tostring(page), payload) ~= true) then return unit end
+        -- This is the stock-created, owned clone. Preserve the complete named
+        -- native table in case spawned equipment cannot be safely replaced.
+        unit.LSSHostLoadoutV1 = { target = target, page = page, payload = payload, tuple = tuple, original = unit.data.wargear }
+        unit.data.wargear = tuple.wargear
+        if (slot ~= nil) then
+            Survive.loadoutRequested[slot] = "SURVIVE_LOADOUT_REQUESTED slot="..tostring(slot)..
+                " source="..target.." generation="..tostring(tuple.generation)..
+                " freeze_generation="..tostring(tuple.freeze_generation)..
+                " hero_token="..tuple.hero_token.." level="..tostring(tuple.level)..
+                " ordinals="..Survive.ConfiguredUseItems(tuple.ordinals)..
+                " count="..tostring(#tuple.wargear).." items="..Survive.ConfiguredUseItems(tuple.wargear)
+        end
+        return unit
+    end
+    if (slot ~= 2 and slot ~= 3) then return unit end
+    local payload = _G["LSS_CustomLoadoutV1_"..tostring(slot)]
+    if (payload == nil or payload == "") then
+        Survive.ConfiguredUseRepairRandomGear(unit, slot)
+        useRandomGearLevel(unit, slot)
+        return unit
+    end
+    local allowed = _G["LSSConfiguredLoadoutAllowedV1"]
+    if (type(allowed) ~= "function" or allowed(tostring(slot)) ~= true) then
+        Survive.ConfiguredUseRefuse(slot, "native_gate_unavailable_or_refused")
+        return unit
+    end
+    local tuple, why = Survive.ConfiguredUseDecode(payload, slot)
+    if (tuple == nil) then
+        Survive.ConfiguredUseRefuse(slot, why)
+        return unit
+    end
+    if (unit == nil or type(unit.data) ~= "table") then
+        Survive.ConfiguredUseRefuse(slot, "stock_hero_data_missing")
+        return unit
+    end
+    if (unit.data.sbp ~= tuple.hero.sbp) then
+        Survive.ConfiguredUseRefuse(slot, "stock_hero_mismatch")
+        return unit
+    end
+    unit.data.wargear = tuple.wargear
+    Survive.loadoutDeclared[slot] = true
+    Survive.loadoutRefusal[slot] = nil
+    Survive.loadoutMeta[slot] = tuple
+    local list = Survive.ConfiguredUseItems(tuple.wargear)
+    local ordinals = Survive.ConfiguredUseItems(tuple.ordinals)
+    Survive.loadoutRequested[slot] = "SURVIVE_LOADOUT_REQUESTED slot="..tostring(slot)..
+        " source=custom generation="..tostring(tuple.generation)..
+        " freeze_generation="..tostring(tuple.freeze_generation)..
+        " hero_token="..tuple.hero_token.." level="..tostring(tuple.level)..
+        " ordinals="..ordinals.." sbp="..tuple.hero.sbp..
+        " count="..tostring(#tuple.wargear).." items="..list
+    print("SURVIVE_CONFIGURED_GEAR_APPLIED slot="..tostring(slot)..
+        " generation="..tostring(tuple.generation)..
+        " freeze_generation="..tostring(tuple.freeze_generation)..
+        " hero_token="..tuple.hero_token.." level="..tostring(tuple.level)..
+        " ordinals="..ordinals.." sbp="..tostring(unit.data.sbp).." items="..list)
+    return unit
+end
+
+function Survive.ConfiguredUseReadHumanBaseline(unit)
+    if (unit == nil) then return nil, "unit_unavailable" end
+    if (unit.sgroup == nil) then return nil, "sgroup_unavailable" end
+    local squad = SGroup_GetSpawnedSquadAt(unit.sgroup, 1)
+    if (squad == nil) then return nil, "spawned_squad_unavailable" end
+    local count = Squad_GetEquippedWargearCount(squad)
+    if (type(count) ~= "number" or count < 0 or count > 7 or count ~= math.floor(count)) then
+        return nil, "count_out_of_range"
+    end
+    local parts = { }
+    local itemBytes = 0
+    for i = 1, count do
+        local item = Squad_GetEquippedWargear(squad, i)
+        if (type(item) ~= "string" or #item == 0 or #item > 256) then
+            return nil, "item_invalid_or_over_bound"
+        end
+        for j = 1, #item do
+            local byte = string.byte(item, j)
+            if (byte < 32 or byte > 126) then return nil, "item_not_printable_ascii" end
+        end
+        itemBytes = itemBytes + #item + (i > 1 and 1 or 0)
+        if (itemBytes > 1800) then return nil, "items_over_bound" end
+        table.insert(parts, item)
+    end
+    return { count = count, items = table.concat(parts, ","), paths = parts }, nil
+end
+
+function Survive.ConfiguredUseSameWargearMultiset(before, after)
+    if (type(before) ~= "table" or type(after) ~= "table" or #before ~= #after) then
+        return false
+    end
+    local function normalized(paths)
+        local result = { }
+        for i = 1, #paths do
+            local path = paths[i]
+            if (type(path) ~= "string") then return nil end
+            local bytes = { }
+            for j = 1, #path do
+                local byte = string.byte(path, j)
+                if (byte == 47) then
+                    byte = 92
+                elseif (byte >= 65 and byte <= 90) then
+                    byte = byte + 32
+                end
+                bytes[j] = string.char(byte)
+            end
+            result[i] = table.concat(bytes)
+        end
+        table.sort(result)
+        return result
+    end
+    local left = normalized(before)
+    local right = normalized(after)
+    if (left == nil or right == nil) then return false end
+    for i = 1, #left do
+        if (left[i] ~= right[i]) then return false end
+    end
+    return true
+end
+
+function Survive.ConfiguredPaintResultText(result)
+    if (type(result) ~= "table" or type(result.payload) ~= "string" or #result.payload >= 1280) then return nil end
+    local fields = { "r1", result.attempt, result.actual_slot, result.stage, result.called,
+        result.outcome, result.reason, result.unit_type, result.data_type, result.squad_type,
+        result.actual_sbp, result.actual_sgroup, result.actual_squad }
+    local caps = { 2, 10, 10, 32, 7, 32, 64, 16, 16, 16, 256, 96, 96 }
+    for i = 1, 13 do
+        local value = tostring(fields[i])
+        if (#value == 0 or #value > caps[i]) then return nil end
+        for j = 1, #value do
+            local byte = string.byte(value, j)
+            if (byte < 32 or byte > 126 or byte == 124) then return nil end
+        end
+        fields[i] = value
+    end
+    local text = table.concat(fields, "|").."|"..result.payload
+    if (#text >= 2048) then return nil end
+    return text
+end
+
+function Survive.ReportEquipped(unit, hostBaseline, hostBeforeCount, hostBeforeItems, hostBeforePaths)
+    local slot = Survive.ConfiguredUseSlotOf(unit.player)
+    local squad = nil
+    if (unit.sgroup ~= nil) then squad = SGroup_GetSpawnedSquadAt(unit.sgroup, 1) end
+    local count = 0
+    if (squad ~= nil) then count = Squad_GetEquippedWargearCount(squad) end
+    local parts = { }
+    for i = 1, count do
+        table.insert(parts, tostring(Squad_GetEquippedWargear(squad, i)))
+    end
+    local declared = false
+    if (slot ~= nil) then declared = (Survive.loadoutDeclared[slot] == true) end
+    local line = "SURVIVE_LOADOUT_EQUIPPED slot="..tostring(slot)..
+        " declared="..tostring(declared)..
+        " sbp="..tostring(unit.data.sbp).." equipped="..tostring(count)..
+        " items="..Survive.ConfiguredUseItems(parts)
+    if (slot ~= nil) then Survive.loadoutEquipped[slot] = line end
+    print(line)
+    if (slot == 2 or slot == 3) then
+        local result = Survive.paintReportResults[slot]
+        Survive.paintReportResults[slot] = nil
+        local ok, text = pcall(Survive.ConfiguredPaintResultText, result)
+        _G["LSS_CustomPaintResultV1_"..tostring(slot)] = ok and text or nil
+    end
+    if (type(_G["LSSConfiguredLoadoutReportV1"]) == "function") then
+        local baseline = "not_applicable"
+        if (slot == 1) then
+            local comparison = "unavailable"
+            if (hostBeforeCount ~= nil and hostBeforeItems ~= nil and hostBeforePaths ~= nil and
+                squad ~= nil) then
+                if (hostBeforeCount == count and
+                    Survive.ConfiguredUseSameWargearMultiset(hostBeforePaths, parts)) then
+                    comparison = "equal"
+                else
+                    comparison = "different"
+                end
+            end
+            if (hostBaseline == "slot_query_error") then
+                baseline = "SURVIVE_LOADOUT_BASELINE slot=1 state=unavailable_slot_query_error"..
+                    " compare=unavailable"
+            else
+                baseline = (hostBaseline or
+                    "SURVIVE_LOADOUT_BASELINE slot=1 state=unavailable_capture_missing")..
+                    " compare="..comparison
+            end
+        end
+        _G["LSSConfiguredLoadoutReportV1"](
+            tostring(slot), Survive.loadoutStock[slot] or "",
+            Survive.loadoutRequested[slot] or "", line, baseline)
+    end
+end
+
+
+-- RANDOM uses copied native catalog entries, independently of configured gear.
+function Survive.ApplyFrozenRandomPaint(unit)
+    if (unit == nil or type(unit.data) ~= "table" or unit.player == nil) then return end
+    local humanOk, human = pcall(Misc_IsHumanPlayer, unit.player)
+    if (not humanOk or human) then return end
+    local slot = Survive.ConfiguredUseSlotOf(unit.player)
+    if (slot ~= 2 and slot ~= 3) then return end
+    local actual = unit.data.sbp
+    if (type(actual) ~= "string") then return end
+    local hero_index = nil
+    for _, hero in pairs(Survive.configuredGearHeroes) do
+        if (hero.sbp == actual) then
+            if (hero_index ~= nil) then return end
+            hero_index = hero.page
+        end
+    end
+    if (hero_index == nil) then return end
+    local payload = _G["LSS_RandomPaintV1_"..tostring(slot).."_"..tostring(hero_index)]
+    if (type(payload) ~= "string" or payload == "") then return end
+    local allow = _G["LSSRandomPaintAllowedV1"]
+    if (type(allow) ~= "function" or allow(tostring(slot), tostring(hero_index), payload) ~= true) then
+        print("SURVIVE_RANDOM_PAINT slot="..tostring(slot).." outcome=owner_refused called=0")
+        return
+    end
+    local fields = Survive.ConfiguredUseSplit(payload)
+    local generation = Survive.ConfiguredUseU32(fields[2])
+    local freeze = Survive.ConfiguredUseU32(fields[3])
+    local world = Survive.ConfiguredUseU32(fields[4])
+    local hero = Survive.ConfiguredUseU32(fields[5])
+    local race = Survive.ConfiguredUseU32(fields[6])
+    local ordinal = Survive.ConfiguredUseU32(fields[7])
+    local definition = Survive.ConfiguredUseU32(fields[8])
+    local hex = fields[9]
+    if (#fields ~= 9 or fields[1] ~= "r1" or generation == nil or generation == 0 or
+        freeze ~= generation or world ~= slot or hero ~= hero_index or race == nil or race >= 255 or
+        ordinal == nil or ordinal > 65536 or definition == nil or definition > 65536 or
+        type(hex) ~= "string" or #hex == 0 or #hex > 510 or #hex % 2 ~= 0 or
+        string.find(hex, "^%x+$") == nil) then
+        print("SURVIVE_RANDOM_PAINT slot="..tostring(slot).." outcome=payload_refused called=0")
+        return
+    end
+    local bytes = {}
+    for i = 1, #hex, 2 do
+        local byte = tonumber(string.sub(hex, i, i + 1), 16)
+        if (byte == nil or byte == 0) then return end
+        table.insert(bytes, string.char(byte))
+    end
+    if (unit.sgroup == nil or type(SGroup_GetSpawnedSquadAt) ~= "function" or
+        type(Squad_SetTeamColourByChapter) ~= "function") then
+        print("SURVIVE_RANDOM_PAINT slot="..tostring(slot).." outcome=squad_api_unavailable called=0")
+        return
+    end
+    local squad = SGroup_GetSpawnedSquadAt(unit.sgroup, 1)
+    if (squad == nil) then
+        print("SURVIVE_RANDOM_PAINT slot="..tostring(slot).." outcome=squad_missing called=0")
+        return
+    end
+    local called = pcall(Squad_SetTeamColourByChapter, squad, table.concat(bytes))
+    print("SURVIVE_RANDOM_PAINT slot="..tostring(slot).." generation="..tostring(generation)..
+        " freeze_generation="..tostring(freeze).." sbp="..actual.." hero="..tostring(hero_index)..
+        " race="..tostring(race).." ordinal="..tostring(ordinal).." definition="..tostring(definition)..
+        " key_hex="..hex.." squad="..tostring(squad).." called=1 outcome="..
+        (called and "native_call_returned" or "native_call_error"))
+end
+
+local function decodePaintText(hex, maxBytes)
+    if #hex == 0 or #hex > maxBytes * 2 or #hex % 2 ~= 0 or not string.match(hex, "^%x+$") then return nil end
+    local text = {}
+    for i = 1, #hex, 2 do
+        local b = tonumber(string.sub(hex, i, i + 1), 16)
+        if b == 0 then return nil end
+        text[#text + 1] = string.char(b)
+    end
+    return table.concat(text)
+end
+
+local function decodeArmyPainterPalette(fields, i)
+    local pattern = Survive.ConfiguredUseU32(fields[i])
+    if not pattern or pattern > 255 then return nil end
+    local p = {primary = decodePaintText(fields[i+1], 63), secondary = decodePaintText(fields[i+2], 63),
+        tint = decodePaintText(fields[i+3], 63), extra = decodePaintText(fields[i+4], 63),
+        badge = decodePaintText(fields[i+5], 255), pattern = fields[i]}
+    if p.primary and p.secondary and p.tint and p.extra and p.badge then return p end
+end
+
+local function applyArmyPainterPalette(squad, player, p)
+    local ok = pcall(Squad_SetTeamColourByName, squad, p.primary, p.secondary, p.tint, p.extra, p.badge, p.pattern)
+    if ok then
+        Survive.armyPainterByPlayerID[Player_GetID(player)] = p
+        if type(Player_SetTeamColourByName) == "function" then
+            pcall(Player_SetTeamColourByName, player, p.primary, p.secondary, p.tint, p.extra, p.badge, p.pattern)
+        end
+    end
+    return ok
+end
+
+-- Paint is a separate frozen payload. Gear V1 and stock spawn remain unchanged.
+function Survive.ConfiguredUseApplyPaint(unit, diagnostic)
+    diagnostic.stage = "entry"
+    diagnostic.unit_type = type(unit)
+    diagnostic.data_type = unit == nil and "nil" or type(unit.data)
+    diagnostic.called = "0"
+    diagnostic.outcome = "refused"
+    diagnostic.reason = "unit_data_missing"
+    if (unit == nil or type(unit.data) ~= "table") then return end
+    local humanOk, human = pcall(Misc_IsHumanPlayer, unit.player)
+    if (not humanOk or human) then return end
+    diagnostic.actual_sbp = tostring(unit.data.sbp)
+    diagnostic.actual_sgroup = tostring(unit.sgroup)
+    diagnostic.stage = "slot"
+    diagnostic.reason = "non_companion_slot"
+    local slot = Survive.ConfiguredUseSlotOf(unit.player)
+    diagnostic.actual_slot = tostring(slot)
+    if (slot ~= 2 and slot ~= 3) then return end
+    diagnostic.stage = "gear"
+    diagnostic.reason = "gear_missing"
+    local gear = _G["LSS_CustomLoadoutV1_"..tostring(slot)]
+    if (type(gear) ~= "string" or gear == "") then return end
+    diagnostic.stage = "payload"
+    local payload = _G["LSS_CustomPaintV1_"..tostring(slot)]
+    diagnostic.payload = payload == nil and "" or payload
+    if (payload == nil or payload == "") then
+        diagnostic.outcome = "native_default"
+        diagnostic.reason = "none"
+        print("SURVIVE_PAINT slot="..tostring(slot).." outcome=native_default called=0")
+        return
+    end
+    local function refuse(why)
+        diagnostic.outcome = "refused"
+        diagnostic.reason = why
+        print("SURVIVE_PAINT slot="..tostring(slot).." outcome=refused called=0 reason="..why)
+    end
+    if (type(payload) ~= "string" or string.len(payload) >= 1280) then
+        refuse("payload_type_or_bound")
+        return
+    end
+    -- Native top2 check compares this exact paint payload to the current frozen owner.
+    diagnostic.stage = "authorize"
+    local allowed = _G["LSSConfiguredLoadoutAllowedV1"]
+    if (type(allowed) ~= "function" or allowed(tostring(slot), payload) ~= true) then
+        refuse("native_frozen_owner_or_payload")
+        return
+    end
+    diagnostic.stage = "metadata"
+    local fields = Survive.ConfiguredUseSplit(payload)
+    local authored = #fields == 14 and fields[1] == "p2"
+    if (not authored and (#fields ~= 9 or fields[1] ~= "p1")) then refuse("payload_shape") return end
+    local generation = Survive.ConfiguredUseU32(fields[2])
+    local freeze_generation = Survive.ConfiguredUseU32(fields[3])
+    local world_slot = Survive.ConfiguredUseU32(fields[4])
+    local hero_token = fields[5]
+    local race = Survive.ConfiguredUseU32(fields[6])
+    local ordinal = Survive.ConfiguredUseU32(fields[7])
+    local definition = Survive.ConfiguredUseU32(fields[8])
+    local hero = Survive.configuredGearHeroes[hero_token]
+    local meta = Survive.loadoutMeta[slot]
+    if (generation == nil or generation == 0 or freeze_generation ~= generation or
+        world_slot ~= slot or hero == nil or race == nil or race >= 255 or
+        ordinal == nil or ordinal > 65536 or definition == nil or definition > 65536 or
+        type(meta) ~= "table" or Survive.loadoutDeclared[slot] ~= true or
+        meta.generation ~= generation or meta.freeze_generation ~= freeze_generation or
+        meta.hero_token ~= hero_token or unit.data.sbp ~= hero.sbp) then
+        refuse("slot_hero_generation_join")
+        return
+    end
+    diagnostic.stage = "key"
+    local key, palette
+    if authored then
+        palette = decodeArmyPainterPalette(fields, 9)
+        if not palette then refuse("authored_fields") return end
+    else
+        key = decodePaintText(fields[9], 255)
+        if not key then refuse("key_hex_bound") return end
+    end
+    diagnostic.stage = "squad_api"
+    if (unit.sgroup == nil or type(SGroup_GetSpawnedSquadAt) ~= "function" or
+        (authored and type(Squad_SetTeamColourByName) ~= "function") or
+        (not authored and type(Squad_SetTeamColourByChapter) ~= "function")) then
+        refuse("native_squad_api_unavailable")
+        return
+    end
+    diagnostic.stage = "squad"
+    local squad = SGroup_GetSpawnedSquadAt(unit.sgroup, 1)
+    diagnostic.squad_type = type(squad)
+    diagnostic.actual_squad = tostring(squad)
+    if (squad == nil) then refuse("spawned_squad_unavailable") return end
+    diagnostic.stage = "native_call"
+    diagnostic.called = "1"
+    local ok
+    if authored then
+        ok = applyArmyPainterPalette(squad, unit.player, palette)
+    else
+        ok = pcall(Squad_SetTeamColourByChapter, squad, key)
+    end
+    diagnostic.outcome = ok and "native_call_returned" or "native_call_error"
+    diagnostic.reason = ok and "none" or "native_call_error"
+    print("SURVIVE_PAINT slot="..tostring(slot).." generation="..tostring(generation)..
+        " freeze_generation="..tostring(freeze_generation).." hero_token="..hero_token..
+        " race="..tostring(race).." ordinal="..tostring(ordinal)..
+        " definition="..tostring(definition)..(authored and " appearance=authored" or " key_hex="..fields[9])..
+        " squad="..tostring(squad).." called=1 outcome="..(ok and "native_call_returned" or "native_call_error"))
+end
+
+local function SetHumanPaint(unit)
+    if type(unit.data) ~= "table" then return nil end
+    local paintTarget, paletteTarget, paintGlobal
+    if (Survive.ConfiguredUseIsLocalHuman(unit.player)) then
+        paintTarget, paletteTarget, paintGlobal = "paint", "palette", "LSS_LocalHostPaintChapter"
+    elseif (Survive.ConfiguredUseIsGuestHuman(unit.player)) then
+        paintTarget, paletteTarget, paintGlobal = "guest_paint", "guest_palette", "LSS_GuestPaintChapterV1"
+    elseif (Survive.ConfiguredUseIsGuest2Human(unit.player)) then
+        paintTarget, paletteTarget, paintGlobal = "guest2_paint", "guest2_palette", "LSS_Guest2PaintChapterV1"
+    else
+        return nil
+    end
+    local chapter = _G[paintGlobal]
+    local allowed = _G["LSSConfiguredLoadoutAllowedV1"]
+    if (type(chapter) ~= "string" or chapter == "" or type(allowed) ~= "function") then return nil end
+    local _, page = Survive.ConfiguredUseUniqueHeroForSbp(unit.data.sbp)
+    if page == nil then return nil end
+    if #chapter < 1280 and string.sub(chapter, 1, 4) == "hp1|" and
+        allowed(paletteTarget, tostring(page), chapter) == true then
+        local fields = Survive.ConfiguredUseSplit(chapter)
+        if #fields == 7 then return decodeArmyPainterPalette(fields, 2) end
+        return nil
+    end
+    if type(unit.SetTeamColour) == "function" and allowed(paintTarget, tostring(page), chapter) == true then
+        unit:SetTeamColour(chapter)
+        return chapter
+    end
+    return nil
+end
+
+local SurviveConfiguredUseStockSpawnSetup = Survive.Unit.SpawnSetup
+function Survive.Unit:SpawnSetup(behaviors, modifiers)
+    local hostBaseline = "not_applicable"
+    local hostBeforeCount = nil
+    local hostBeforeItems = nil
+    local hostBeforePaths = nil
+    local slotOk, slot = pcall(Survive.ConfiguredUseSlotOf, self.player)
+    local hostLoadout = self.LSSHostLoadoutV1
+    if (type(hostLoadout) == "table") then
+        local allowed = _G["LSSConfiguredLoadoutAllowedV1"]
+        local tuple = hostLoadout.tuple
+        local token, page, hero = nil, nil, nil
+        if (type(self.data) == "table") then
+            token, page, hero = Survive.ConfiguredUseUniqueHeroForSbp(self.data.sbp)
+        end
+        local queryOk, sample = pcall(function() return Survive.ConfiguredUseReadHumanBaseline(self) end)
+        local targetValid = (hostLoadout.target == "host" and Survive.ConfiguredUseIsLocalHuman(self.player)) or
+            (hostLoadout.target == "guest" and Survive.ConfiguredUseIsGuestHuman(self.player)) or
+            (hostLoadout.target == "guest2" and Survive.ConfiguredUseIsGuest2Human(self.player))
+        if (not targetValid or
+            type(tuple) ~= "table" or token == nil or page ~= hostLoadout.page or
+            tuple.hero_token ~= token or tuple.hero ~= hero or tuple.hero.page ~= page or
+            type(self.data) ~= "table" or self.data.sbp ~= tuple.hero.sbp or
+            self.data.wargear ~= tuple.wargear or type(allowed) ~= "function" or
+            allowed(hostLoadout.target, tostring(page), hostLoadout.payload) ~= true or
+            not queryOk or type(sample) ~= "table" or sample.count ~= 0) then
+            -- A nonempty or unreadable initial set needs a separately proved
+            -- removal path. Restore the cloned native input without mutation.
+            if (type(self.data) == "table") then self.data.wargear = hostLoadout.original end
+            self.LSSHostLoadoutV1 = nil
+            self.LSSHostLoadoutResultV1 = "initial_equipment_or_identity_unavailable"
+            hostLoadout = nil
+        end
+    end
+    if (not slotOk) then
+        hostBaseline = "slot_query_error"
+    elseif (slot == 1) then
+        local queryOk, sample, why = pcall(Survive.ConfiguredUseReadHumanBaseline, self)
+        if (queryOk and type(sample) == "table" and type(sample.count) == "number" and
+            type(sample.items) == "string" and type(sample.paths) == "table" and
+            #sample.paths == sample.count) then
+            local candidate = "SURVIVE_LOADOUT_BASELINE slot=1 state=available equipped="..
+                tostring(sample.count).." items="..sample.items
+            if (#candidate <= 1980) then
+                hostBaseline = candidate
+                hostBeforeCount = sample.count
+                hostBeforeItems = sample.items
+                hostBeforePaths = sample.paths
+            else
+                hostBaseline = "SURVIVE_LOADOUT_BASELINE slot=1 state=unavailable_line_over_bound"
+            end
+        else
+            local reason = "native_query_error"
+            if (queryOk and type(why) == "string" and why ~= "") then reason = why end
+            hostBaseline = "SURVIVE_LOADOUT_BASELINE slot=1 state=unavailable_"..reason
+        end
+    end
+    local paintSlot = slotOk and not Survive.ConfiguredUseIsLocalHuman(self.player) and
+        not Survive.ConfiguredUseIsGuestHuman(self.player) and
+        not Survive.ConfiguredUseIsGuest2Human(self.player) and
+        (slot == 2 or slot == 3) and slot or nil
+    if (paintSlot ~= nil) then
+        _G["LSS_CustomPaintResultV1_"..tostring(paintSlot)] = nil
+        Survive.paintReportResults[paintSlot] = nil
+        Survive.paintReportAttempts[paintSlot] = (Survive.paintReportAttempts[paintSlot] or 0) + 1
+    end
+    local humanPaintOk, humanPaint = pcall(SetHumanPaint, self)
+    SurviveConfiguredUseStockSpawnSetup(self, behaviors, modifiers)
+    if humanPaintOk and humanPaint and self.sgroup ~= nil and type(SGroup_GetSpawnedSquadAt) == "function" then
+        local humanSquad = SGroup_GetSpawnedSquadAt(self.sgroup, 1)
+        if (humanSquad ~= nil) then
+            local sqOk
+            if type(humanPaint) == "table" then
+                sqOk = applyArmyPainterPalette(humanSquad, self.player, humanPaint)
+            else
+                sqOk = pcall(Squad_SetTeamColourByChapter, humanSquad, humanPaint)
+            end
+            print("SURVIVE_HUMAN_PAINT slot="..tostring(slot).." appearance="..type(humanPaint)..
+                " squad="..tostring(humanSquad).." outcome="..(sqOk and "native_call_returned" or "native_call_error"))
+        end
+    end
+    if (hostLoadout ~= nil) then
+        local queryOk, sample = pcall(function() return Survive.ConfiguredUseReadHumanBaseline(self) end)
+        if (queryOk and type(sample) == "table" and
+            Survive.ConfiguredUseSameWargearMultiset(sample.paths, hostLoadout.tuple.wargear)) then
+            self.LSSHostLoadoutResultV1 = "equipped_exact"
+        else
+            self.LSSHostLoadoutResultV1 = "equipped_unverified_or_mismatch"
+        end
+    end
+    if (slot ~= nil and self.LSSHostLoadoutResultV1 ~= nil and
+        type(Survive.loadoutRequested[slot]) == "string") then
+        Survive.loadoutRequested[slot] = Survive.loadoutRequested[slot]..
+            " outcome="..self.LSSHostLoadoutResultV1
+    end
+    local randomOk = pcall(Survive.ApplyFrozenRandomPaint, self)
+    if (not randomOk) then
+        print("SURVIVE_RANDOM_PAINT slot="..tostring(slot).." outcome=receiver_error")
+    end
+    local diagnostic = { attempt = paintSlot and Survive.paintReportAttempts[paintSlot] or 0,
+        actual_slot = tostring(slot), stage = "post_stock", called = "unknown", outcome = "unknown",
+        reason = "not_entered", unit_type = type(self), data_type = "unknown", squad_type = "unknown",
+        actual_sbp = "unknown", actual_sgroup = "unknown", actual_squad = "unknown",
+        payload = paintSlot and _G["LSS_CustomPaintV1_"..tostring(paintSlot)] or "" }
+    local paintOk = pcall(Survive.ConfiguredUseApplyPaint, self, diagnostic)
+    if (not paintOk) then
+        diagnostic.outcome = "receiver_error"
+        diagnostic.reason = "receiver_error"
+        print("SURVIVE_PAINT slot="..tostring(slot).." outcome=receiver_error")
+    end
+    if (paintSlot ~= nil) then Survive.paintReportResults[paintSlot] = diagnostic end
+    Survive.ReportEquipped(self, hostBaseline, hostBeforeCount, hostBeforeItems, hostBeforePaths)
+end
+Survive.LSSConfiguredLoadoutV1Installed = true
+return true

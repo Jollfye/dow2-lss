@@ -1,0 +1,78 @@
+{
+  "mod_version": "0.81",
+  "game_executable": {"bytes": 19698600, "sha256": "4CE6423D3D97528A784EDE2A16BB9B671AAC221FDDE1FDDEE5BD060CFD38A50E"},
+  "profiler": {"bytes": 63488, "sha256": "FBAACE20173D355DEF34AA07CAA81D005FA846F0CC5964003BEA2E7B1C55CE70"},
+  "last_stand_patch": {"bytes": 33792, "sha256": "2D40D0C92CCC9C6106F2B999C48C21B2E25A69790205E8C4B5646152ADA60949"},
+  "original_descriptor": {"bytes": 8536, "sha256": "054603C9311AC10E4AF5CC9E714114E9D9787107EA321A490E634DA3182E3DE1"},
+  "direct_descriptor": {"bytes": 8528, "sha256": "A0F70CC14FE747A75C87752097BB54B509DEAC2C1056183E2A42D44209B17110"},
+  "direct_config": {"bytes": 65, "sha256": "8B36CB60EBA4450CA81D48E687AD2F544031C37E6F38A5F21F68364D6A9EF9E8"},
+  "addon_archive": {"bytes": 147228, "sha256": "8A3DA61BEDA4DFE52184ECD83FA41B02C21604E8D1F858392245FABD713235A0"},
+  "local_addon_archive": {"bytes": 32488770, "sha256": "CF0FDDA82AED7156EDB57F5086A320081298063A3416B49CA1CF0E69EDFB28E1"},
+  "local_scenarios": {
+    "archive": {"path": "finalstand/Archives/content_data.sga", "bytes": 140998948, "sha256": "757DFBD8CC2A33EE5288645AB9873D04B80AE89840BE990684EE8E745CA9B6EE"},
+    "routes": {
+      "colosseum": {"lobby_map": "survive03", "scenario": "survive01"},
+      "anvil": {
+        "lobby_map": "survive04",
+        "scenario": "survive_lssfs_anvil",
+        "pak": {"file": "02.pak", "bytes": 3180464, "sha256": "B18EE5F782FE7BBD8E60530378CB5EF9AB2CD7A6A5DD079CBE9A88F61AF84630"}
+      },
+      "calderis": {
+        "lobby_map": "survive05",
+        "scenario": "survive_lssfs_calderis",
+        "pak": {"file": "03.pak", "bytes": 3326155, "sha256": "E0F224DCDAB0B10EC4C2442C1A07D171AB39C2B214C94DDFF88447792E3C22A4"}
+      },
+      "guard_auxiliary": {
+        "lobby_map": "survive06",
+        "scenario": "survive_lssfs_guard_auxiliary",
+        "pak": {"file": "04.pak", "bytes": 2610731, "sha256": "3D5CA6CCCFDA447CA4D3E98382B03A6627011E0E88C4CF30490CD1A4F9653815"}
+      },
+      "meridian": {
+        "lobby_map": "survive07",
+        "scenario": "survive_lssfs_meridian",
+        "pak": {"file": "05.pak", "bytes": 4293728, "sha256": "BAC7AFA413827468C6D19DE7821453FA9D256E129867F6134A179E45D714A95E"}
+      },
+      "quickplay_01": {
+        "lobby_map": "survive12",
+        "scenario": "survive_lssfs_quickplay_01",
+        "pak": {"file": "10.pak", "bytes": 4693106, "sha256": "FB258C6F10B7851CA0242FA092F18F8DDEA72D14394342610AEDD1FD33CC1318"}
+      },
+      "quickplay_02": {
+        "lobby_map": "survive13",
+        "scenario": "survive_lssfs_quickplay_02",
+        "pak": {"file": "11.pak", "bytes": 1623337, "sha256": "56C4892CB07EC9D60F153D4DA32D95F6C880539E524F6CD16D54BF750DB5CCC7"}
+      },
+      "quickplay_03": {
+        "lobby_map": "survive14",
+        "scenario": "survive_lssfs_quickplay_03",
+        "pak": {"file": "12.pak", "bytes": 3180291, "sha256": "6DB6BA12876F7364D57CF18D0126A0C9338A1D768EAE8217B0DA586D7C2CE185"}
+      },
+      "quickplay_04": {
+        "lobby_map": "survive15",
+        "scenario": "survive_lssfs_quickplay_04",
+        "pak": {"file": "13.pak", "bytes": 3320173, "sha256": "E33051AC566643BF15A88FB1441D14B4C5F1FDB351A1BAE12CC531B9D8B0805C"}
+      },
+      "quickplay_05": {
+        "lobby_map": "survive16",
+        "scenario": "survive_lssfs_quickplay_05",
+        "pak": {"file": "14.pak", "bytes": 2607104, "sha256": "DE7982654A9531467BD84D9728FEBE47926B72DF9E3512B7B34F11296B9AA260"}
+      },
+      "quickplay_06": {
+        "lobby_map": "survive17",
+        "scenario": "survive_lssfs_quickplay_06",
+        "pak": {"file": "15.pak", "bytes": 4473837, "sha256": "94D0334B335D5BCE5EDE229E00B00E933C94FFCC2E022D6EA0265564F5E9DA9E"}
+      },
+      "quickplay_07": {
+        "lobby_map": "survive18",
+        "scenario": "survive_lssfs_quickplay_07",
+        "pak": {"file": "16.pak", "bytes": 3267065, "sha256": "167A41B2E502321B3F79CA47D0FA5FF28367F0B4CBB9BA6D11957B5AFA884477"}
+      }
+    }
+  },
+  "data_files": {
+    "finalstand_content.module": {"bytes": 33, "sha256": "BA395BE6D1BB2F3EB9AEB491401133E69AFC45CAE289B2929C9FC18751E8C5CD"},
+    "finalstand.config": {"bytes": 59, "sha256": "3EA8984B7D15ED789F2AC02F796A31FC5DBC0343F7DF874651B54B4FE5A7ACD9"},
+    "finalstand/Archives/finalstand_data.sga": {"bytes": 13647010, "sha256": "DA07B1668148816D0CEB6262D18BD2A60F3313BB31ED9C5DC9A9CC4141DDFCF2"},
+    "finalstand/Archives/finalstand_attrib.sga": {"bytes": 27848001, "sha256": "8A6F478AB2CC8F23D1ECF2D0979F24F763C09FB9C1D8CAD7BB7230813CA8E905"}
+  }
+}

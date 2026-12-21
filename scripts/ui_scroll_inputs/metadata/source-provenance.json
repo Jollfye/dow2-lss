@@ -1,0 +1,72 @@
+{
+  "source": "scripts/gfxrw.py",
+  "source_sha256": "4055C79C84AD5142C5B62DECEF02247D43625C51036207393839DEB939D4F6E2",
+  "verbatim_segments": [
+    {
+      "name": "BitReader",
+      "lines": [
+        87,
+        109
+      ],
+      "sha256_utf8": "BEB033A4856B5ADCFFDCED10F657624C65DD4F2F2503052F5832EC0B41CFA1C5"
+    },
+    {
+      "name": "parse_rect",
+      "lines": [
+        135,
+        141
+      ],
+      "sha256_utf8": "46558E3C0602D01645DB507C40352ECB11C0BBBA8F80654EB22CAEA53E51719C"
+    },
+    {
+      "name": "Tag.__slots__",
+      "lines": [
+        214,
+        214
+      ],
+      "sha256_utf8": "96E468AFCEDF71880BFFC50089C30D8F0EB54D6A31161BB41C5F164B0DED3D89"
+    },
+    {
+      "name": "Tag.__init__",
+      "lines": [
+        216,
+        217
+      ],
+      "sha256_utf8": "F266583BA7ADC3015C09BDE861F181E009DDEF6AD64BCDD59B9482071EDDDFC9"
+    },
+    {
+      "name": "record_header",
+      "lines": [
+        227,
+        230
+      ],
+      "sha256_utf8": "228AEC71CCB73B1B71C62491D21CEB145CCA5A9D4B1BAE900665E920B8173E22"
+    },
+    {
+      "name": "make_tag",
+      "lines": [
+        233,
+        234
+      ],
+      "sha256_utf8": "7C997AA7111946932A2CCD9061FDA2E40B3DC288C690B7C2901EDC637454889E"
+    },
+    {
+      "name": "walk_tags",
+      "lines": [
+        237,
+        268
+      ],
+      "sha256_utf8": "C31407933D5A6AB51893AE79ECAF10B36B8E00B3AA98508DBBADE6BFCAF16D55"
+    },
+    {
+      "name": "Movie.__init__",
+      "lines": [
+        423,
+        435
+      ],
+      "sha256_utf8": "447444FD6C779C0DCE65186613F15A8AFA8496615EB704EECEF182CC738CE8B0"
+    }
+  ],
+  "slice_sha256": "E6A6803A0A224E83D1C9C29300FC25EAC18B21D4DADB7A7458653F39E11E5A36",
+  "note": "Only imported definitions were copied verbatim; class wrappers and imports were added."
+}

@@ -1,0 +1,372 @@
+{
+  "schema": "lss-provenance-scope-v1",
+  "status": "GNU GPLv3 applies to project-authored expression; game-derived and third-party materials remain excluded",
+  "path_root": "public/",
+  "matching": "Paths are relative to public/. A trailing /** includes a directory's contents recursively; *.ext matches files of that extension in the named directory. Entries can overlap: material exclusions apply inside covered files; anything unlisted is outside the first-party inventory.",
+  "license": "LICENSE",
+  "third_party_notices": "THIRD_PARTY_NOTICES.md",
+  "rights_status": "Project-authored expression is licensed under the GNU General Public License v3.0 (LICENSE, Copyright (C) 2026 Last Stand Solo contributors). Derivative works and forks of covered code must remain open source under GPLv3. Game binaries, extracted game assets, game-derived signatures, third-party mods, and external build tools remain outside the GPLv3 grant; see THIRD_PARTY_NOTICES.md.",
+  "project_expression_candidates": [
+    {
+      "id": "native-and-defaults",
+      "paths": [
+        "src/adapters/dow2/**",
+        "src/bootstrap/**",
+        "src/core/**",
+        "src/launcher/**",
+        "src/utils/**",
+        "src/storage/**",
+        "src/ui/**",
+        "src/variants/**"
+      ],
+      "scope": "Project-authored implementation and configuration expression only; exclude embedded game-derived content and any third-party expression. Source files may combine these categories.",
+      "evidence": [
+        "docs/developer/SOURCE_AUTHORITY.md",
+        "src/core/model/rules/session_rules.cpp",
+        "src/core/model/wargear/gear_catalog.cpp",
+        "src/variants/lss/runtime/hooks/native_last_stand_bindings.cpp"
+      ],
+      "decision": "Project-authored code is licensed under GNU GPLv3 (LICENSE); material exclusions apply to embedded game-derived signatures or ABI bytes."
+    },
+    {
+      "id": "localization",
+      "paths": [
+        "assets/shared/localization/*.json",
+        "scripts/lss_locale_catalogs.py"
+      ],
+      "scope": "The catalog text and its generator. Game terms and identifiers are subject to the game-material boundaries in THIRD_PARTY_NOTICES.md.",
+      "evidence": [
+        "assets/shared/localization/ui_labels.json",
+        "assets/shared/localization/tooltips.json",
+        "assets/shared/localization/start_block_tooltips.json",
+        "assets/shared/localization/translations.json"
+      ],
+      "decision": "Project-authored UI strings, tooltips, and 10-language translations are licensed under GNU GPLv3 (LICENSE); game terms and identifiers remain subject to THIRD_PARTY_NOTICES.md."
+    },
+    {
+      "id": "launcher-artwork",
+      "paths": [
+        "assets/shared/launcher/**",
+        "assets/final_stand/launcher/**",
+        "site/assets/lss_banner.jpg",
+        "site/assets/lssfs_banner.jpg",
+        "site/favicon.ico",
+        "site/assets/favicon-32.png",
+        "site/assets/apple-touch-icon.png",
+        "site/assets/favicon_lssfs.ico",
+        "site/assets/favicon_lssfs-32.png"
+      ],
+      "scope": "Original project-authored launcher hero banners and multi-resolution desktop icons created for LssLauncher.exe, LssFsLauncher.exe, and variant cards (no game-derived pixels, symbols, or third-party trademarks).",
+      "evidence": [
+        "cmake/LastStandLauncher.cmake",
+        "cmake/FinalStandRuntime.cmake",
+        "docs/legal/PROVENANCE.md"
+      ],
+      "decision": "Original project-authored launcher artwork and icons are licensed under GNU GPLv3 (LICENSE)."
+    },
+    {
+      "id": "player-and-invite-site",
+      "paths": [
+        "site/index.html",
+        "site/site.css",
+        "site/site.js",
+        "site/i18n.js",
+        "site/README.md",
+        "site/join/**"
+      ],
+      "scope": "Original project-authored static HTML/CSS/JS showcase website and lobby invite bounce pages for LSS and LSSFS (zero CDN assets, 10-language static catalog, client-side fragment parsing only).",
+      "evidence": [
+        "site/README.md",
+        "site/index.html",
+        "site/site.css",
+        "site/site.js",
+        "site/i18n.js",
+        "site/join/lss/index.html",
+        "site/join/lssfs/index.html",
+        "site/join/join.js",
+        "site/join/join.css"
+      ],
+      "decision": "Original project-authored static website files are licensed under GNU GPLv3 (LICENSE); gameplay screenshots under site/assets/screens/ remain excluded under material_exclusions_and_overlays."
+    },
+    {
+      "id": "build-packaging-and-tests",
+      "paths": [
+        "build.ps1",
+        "CMakeLists.txt",
+        "CMakePresets.json",
+        "CMakeUserPresets.json.example",
+        "cmake/**",
+        "packaging/*.py",
+        "packaging/config/LSS.ini",
+        "packaging/config/LSSFS.ini",
+        "scripts/lint.py",
+        "scripts/bg_input.py",
+        "scripts/run_offline_checks.ps1",
+        "scripts/adapt_version.py",
+        "scripts/lss_locale_catalogs.py",
+        ".github/workflows/offline-ci.yml",
+        "tests/**",
+        ".gitattributes",
+        ".gitignore",
+        "packaging/ui/**",
+        "packaging/movies/**",
+        "packaging/tables/**",
+        "packaging/final_stand/**"
+      ],
+      "scope": "Project-authored build, package, test and configuration expression; exclude game-derived literals and third-party material where present.",
+      "evidence": [
+        "docs/developer/BUILD.md",
+        "packaging/generate_descriptor.py",
+        "packaging/config/final_stand_mount_profile.json",
+        "CMakeLists.txt"
+      ],
+      "decision": "Project-authored build, packaging, and test scripts are licensed under GNU GPLv3 (LICENSE); game-derived literals and external tools remain excluded."
+    },
+    {
+      "id": "input-recipes",
+      "paths": [
+        "scripts/game_inputs/src/**",
+        "scripts/game_inputs/templates/**",
+        "scripts/ui_scroll_inputs/source/**",
+        "scripts/ui_scroll_inputs/outputs/.gitignore",
+        "assets/shared/ui/**",
+        "assets/final_stand/ui/**",
+        "assets/shared/scar/**",
+        "assets/last_stand/scar/**",
+        "assets/final_stand/scar/**"
+      ],
+      "scope": "Project-origin generator, parser slices, templates and reconstruction expression; exclude game-derived identifiers, byte content and any third-party expression.",
+      "evidence": [
+        "scripts/game_inputs/README.md",
+        "scripts/ui_scroll_inputs/README.md",
+        "scripts/ui_scroll_inputs/metadata/source-provenance.json"
+      ],
+      "decision": "Project-authored generator, template, and reconstruction code is licensed under GNU GPLv3 (LICENSE); game-derived identifiers and locally extracted outputs remain excluded."
+    },
+    {
+      "id": "documentation",
+      "paths": [
+        "README.md",
+        "AGENTS.md",
+        "THIRD_PARTY_NOTICES.md",
+        "docs/*.md",
+        "docs/*/*.md",
+        "packaging/*.md",
+        "packaging/docs/*.md",
+        "scripts/game_inputs/README.md",
+        "scripts/ui_scroll_inputs/README.md"
+      ],
+      "scope": "Project-authored documentation expression, excluding any separately owned quoted material.",
+      "evidence": [
+        "docs/developer/SOURCE_AUTHORITY.md",
+        "docs/legal/PROVENANCE.md"
+      ],
+      "decision": "Project-authored documentation is licensed under GNU GPLv3 (LICENSE); third-party trademarks and notices remain governed by their owners."
+    },
+    {
+      "id": "standalone-validation",
+      "paths": [
+        "scripts/run_offline_checks.ps1",
+        ".github/workflows/offline-ci.yml"
+      ],
+      "scope": "Project-authored standalone-check runner and CI wiring. Referenced GitHub Actions and provisioned tools are external dependencies whose implementations are not included.",
+      "evidence": [
+        "docs/developer/OFFLINE_TESTS.md"
+      ],
+      "decision": "Project-authored offline runner and CI workflow are licensed under GNU GPLv3 (LICENSE); external GitHub Actions and tools remain governed by their own licenses."
+    }
+  ],
+  "material_exclusions_and_overlays": [
+    {
+      "id": "game-byte-pins",
+      "paths": [
+        "src/adapters/dow2/**",
+        "src/variants/**"
+      ],
+      "scope": "Some files contain native instruction byte sequences pinned from game binaries, as well as game addresses, symbol names and ABI observations. Hero editor, shared equipment preview, army paint, local results and progression windows are generated locally from the supplied game executable. Embedded examples include two Localizer windows in native_last_stand_preview_paint.cpp, lobby and countdown call-site bytes in native_last_stand_installation.h and the visibility window in native_stub_page_allocator.h.",
+      "evidence": [
+        "src/variants/lss/runtime/hooks/native_last_stand_installation.h",
+        "src/adapters/dow2/ui/controls/native_stub_page_allocator.h",
+        "src/adapters/dow2/ui/hero_selection/callbacks/native_hero_movie_callbacks.cpp",
+        "src/adapters/dow2/ui/hero_selection/roster/native_hero_roster.cpp",
+        "src/adapters/dow2/match_admission/lobby_start_slots.cpp"
+      ],
+      "decision": "Excluded from LICENSE (GNU GPLv3); short interoperability byte sequences reference locally supplied game binaries and do not grant game IP rights."
+    },
+    {
+      "id": "game-measurements-and-compatibility",
+      "paths": [
+        "src/core/model/wargear/gear_catalog.cpp",
+        "src/adapters/dow2/**",
+        "src/ui/**",
+        "src/variants/**",
+        "scripts/game_inputs/metadata/compatibility.json",
+        "scripts/game_inputs/templates/game_state_profile.h.in",
+        "scripts/game_inputs/src/**",
+        "scripts/ui_scroll_inputs/metadata/closure-metadata.json",
+        "scripts/ui_scroll_inputs/source/**",
+        "packaging/generate_descriptor.py",
+        "packaging/tables/cell_table.py",
+        "packaging/tables/cell_reader_bounds.py",
+        "packaging/tables/retribution_attributes.py",
+        "packaging/tables/companion_ability_targets.py",
+        "packaging/final_stand/final_stand_roster.py",
+        "packaging/config/final_stand_mount_profile.json",
+        "packaging/final_stand/final_stand_mission.py",
+        "packaging/final_stand/final_stand_random_wargear.py",
+        "packaging/tables/companion_art_from_game.py",
+        "packaging/tables/companion_tables.py",
+        "packaging/movies/lobby_base_stage.py",
+        "packaging/movies/inventory_movie.py",
+        "packaging/ui/**",
+        "assets/shared/ui/**",
+        "assets/final_stand/ui/**",
+        "assets/last_stand/scar/**"
+      ],
+      "scope": "Measured catalogue rows, game labels, offsets, observations, hashes, format identifiers and selection/remapping metadata can be interleaved with project expression.",
+      "evidence": [
+        "src/core/model/wargear/gear_catalog.cpp",
+        "scripts/game_inputs/README.md",
+        "scripts/ui_scroll_inputs/README.md",
+        "scripts/ui_scroll_inputs/metadata/closure-metadata.json",
+        "packaging/docs/CELL_TABLE.md",
+        "packaging/docs/ART_TABLE.md",
+        "packaging/docs/MATCHMAKING_MOVIE.md",
+        "packaging/docs/INVENTORY_MOVIE.md"
+      ],
+      "decision": "Excluded from LICENSE (GNU GPLv3); game-derived labels, offsets, and format metadata remain outside the project license grant."
+    },
+    {
+      "id": "lineage-and-receipt-metadata",
+      "paths": [
+        "packaging/movies/last_stand_ui_identity.py",
+        "packaging/config/companion_table_pins.json",
+        "packaging/game_input_profile.py",
+        "scripts/ui_scroll_inputs/metadata/source-provenance.json",
+        "scripts/ui_scroll_inputs/metadata/toolpins.json",
+        "docs/legal/PROVENANCE-SCOPE.json"
+      ],
+      "scope": "Project-maintained lineage, product, tool or output identity metadata; these record facts or identities concerning external material and are not copies of external assets.",
+      "evidence": [
+        "docs/developer/SOURCE_AUTHORITY.md",
+        "docs/developer/ASSET_PREPARATION.md",
+        "scripts/ui_scroll_inputs/metadata/source-provenance.json"
+      ],
+      "decision": "No authorship or redistribution permission follows from a mapping, hash, identity, version pin or Git attribution"
+    },
+    {
+      "id": "docs-and-site-fan-art",
+      "paths": [
+        "assets/shared/docs/**",
+        "site/assets/hero_banner.jpg",
+        "site/assets/og_card.jpg"
+      ],
+      "scope": "Original unofficial non-commercial fan-art key artwork (uncropped 2048x1152 master and derived README banner, site hero backdrop, and OpenGraph social card) depicting Warhammer 40,000 / Dawn of War II factions and units (Space Marine Captain, Eldar Farseer, Tau Shas'O, Tyranids) for README, release notes, and the player showcase website.",
+      "evidence": [
+        "assets/shared/docs/hero_banner_full.png",
+        "assets/shared/docs/hero_banner.png",
+        "site/assets/hero_banner.jpg",
+        "site/assets/og_card.jpg",
+        "README.md",
+        "site/index.html",
+        "THIRD_PARTY_NOTICES.md"
+      ],
+      "decision": "Excluded from LICENSE (GNU GPLv3) where depicting Warhammer 40,000 factions, iconography, and creatures owned by Games Workshop Limited; see THIRD_PARTY_NOTICES.md."
+    },
+    {
+      "id": "showcase-screenshots",
+      "paths": [
+        "site/assets/screens/**"
+      ],
+      "scope": "Gameplay, lobby, and launcher screenshots showcasing LSS and LSSFS features in Dawn of War II: Retribution and Final Stand.",
+      "evidence": [
+        "site/index.html",
+        "THIRD_PARTY_NOTICES.md"
+      ],
+      "decision": "Excluded from LICENSE (GNU GPLv3) where depicting Dawn of War II / Final Stand visual assets; see THIRD_PARTY_NOTICES.md."
+    },
+    {
+      "id": "license-and-notices",
+      "paths": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md"
+      ],
+      "scope": "Project GNU General Public License v3.0 text and third-party/game IP notices explaining license scope and excluded proprietary/community assets.",
+      "evidence": [
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md",
+        "docs/legal/PROVENANCE.md"
+      ],
+      "decision": "LICENSE applies strictly to cleared project-authored expression and does not license excluded game-derived or third-party material"
+    }
+  ],
+  "external_inputs_and_outputs": [
+    {
+      "id": "game-and-donor",
+      "items": [
+        "DOW2.exe",
+        "attribmegabinary.rb2",
+        "fieldnames.flb",
+        "Final Stand tuning_info.rbf and derived roster",
+        "Final Stand player.scar and derived local companion script",
+        "heroes.scar",
+        "prepared wargear art table",
+        "DOW2.module",
+        "options_form.gfx",
+        "derived matchmaking base",
+        "game archives and game-derived local outputs",
+        "optional diagnostic telemetry",
+        "original inventory GFX",
+        "original matchmaking GFX"
+      ],
+      "status": "Caller-supplied or locally generated; the cited recipes do not include the game executable, RB2, donor movie or original descriptor as source inputs. Having or generating them does not establish distribution rights.",
+      "evidence": [
+        "scripts/game_inputs/README.md",
+        "scripts/ui_scroll_inputs/README.md",
+        "docs/developer/ASSET_PREPARATION.md"
+      ]
+    },
+    {
+      "id": "tools-and-runtimes",
+      "items": [
+        "i686 MinGW-w64 GCC/binutils and runtime libraries",
+        "zlib (static libz.a from MSYS2 MinGW-w64 toolchain, linked by LssLauncher.exe, LssFsLauncher.exe, and LSSFS.dll for in-process ZIP DEFLATE extraction)",
+        "CMake",
+        "Ninja",
+        "Python",
+        "Ruff",
+        "Cppcheck",
+        "GitHub Actions checkout, setup-python and setup-msys2 actions (external CI dependencies)",
+        "DoW2 ToolBox Archive.exe",
+        "FFDec 26.3.0 and its libraries",
+        "JDK 21.0.12.1+1"
+      ],
+      "status": "The toolchain and build tools are external inputs. Both native recipes request static runtime linking, and the launchers plus LSSFS.dll additionally link static zlib (libz.a, zlib License) for in-process self-update ZIP extraction and native Final Stand .pak map staging. Compiled binary distributions must identify linked runtime archive members, startup objects, imported DLLs, and applicable notices under the GCC Runtime Library Exception 3.1 and zlib License.",
+      "separate_library_note": "GNU's FAQ distinguishes distribution of libstdc++ itself as an independent object-code library, which requires GPL compliance including providing source by a permitted method.",
+      "evidence": [
+        "docs/developer/BUILD.md",
+        "build.ps1",
+        "CMakeLists.txt",
+        "cmake/LastStandLauncher.cmake",
+        "cmake/FinalStandRuntime.cmake",
+        "scripts/game_inputs/README.md",
+        "scripts/ui_scroll_inputs/README.md",
+        "scripts/ui_scroll_inputs/metadata/toolpins.json"
+      ],
+      "primary_references": [
+        "https://www.gnu.org/licenses/gcc-exception-3.1.en.html",
+        "https://www.gnu.org/licenses/gcc-exception-3.1-faq.html.en",
+        "https://github.com/mingw-w64/mingw-w64/blob/master/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt",
+        "https://github.com/mingw-w64/mingw-w64/blob/master/mingw-w64-libraries/winpthreads/COPYING",
+        "https://packages.msys2.org/packages/mingw-w64-i686-windows-default-manifest",
+        "https://zlib.net/zlib_license.html"
+      ]
+    }
+  ],
+  "distribution_notes": [
+    "Covered project-authored code, scripts, artwork, localization catalogs, tests, and documentation are licensed under GNU GPLv3 (LICENSE); derivative works and forks of covered code must remain open source under GPLv3 and keep copyright/license notices intact.",
+    "Original DOW2.exe binaries, vanilla game archives, extracted game data, short interoperability byte windows, and independent community mods (such as Final Stand) remain outside the GPLv3 grant and stay governed by their respective owners in THIRD_PARTY_NOTICES.md.",
+    "Compiled player binary ZIP distributions statically link MinGW-w64 / winpthreads runtime components and zlib (libz.a, zlib License) and must include the corresponding GCC Runtime Library Exception 3.1, MinGW-w64, and zlib notices."
+  ],
+  "limits": "This ledger records file-level GNU GPLv3 scope, excluded game-derived bytes, and third-party tool/runtime boundaries for public/; it does not grant rights over game-derived or third-party material."
+}

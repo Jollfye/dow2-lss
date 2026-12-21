@@ -1,0 +1,407 @@
+{
+  "art_body_sha256": "A36F994BCDFD58DDD40C89448F0229CB12B5138E435A6959F734F3DFDC3305C6",
+  "bridge_basename": "wargear_ordinal_blueprint_table.jsonl",
+  "bridge_body_sha256": "ACFD81CC1941FD0BB6D0AFD6BAC0D13E232973172DB830F9BC24882EBE84C927",
+  "bridge_sha256": "F2B04C4A7B3BAA5AE3F858698C06564BD028B5CA56569FBF22C1F53AFBF39599",
+  "exe_bytes": 19698600,
+  "exe_image_base": 4194304,
+  "exe_sha256": "4CE6423D3D97528A784EDE2A16BB9B671AAC221FDDE1FDDEE5BD060CFD38A50E",
+  "exe_size_of_image": 20402176,
+  "exe_timestamp": 1460143975,
+  "format": 1,
+  "hero_editor_windows": {
+    "HeroImageRelease": {
+      "va": "0x0045E0B2",
+      "length": 40
+    },
+    "HeroCancelSceneComplete": {
+      "va": "0x0045BADE",
+      "length": 52
+    },
+    "HeroCancelSceneCallback": {
+      "va": "0x00489FCC",
+      "length": 193
+    },
+    "ArmyPaintDefinition": {
+      "va": "0x00805BD0",
+      "length": 116
+    },
+    "RendererArmyPaint": {
+      "va": "0x004A8FB2",
+      "length": 25
+    },
+    "RendererArmyPaintMaterial": {
+      "va": "0x004A83F3",
+      "length": 336
+    },
+    "HostCancelPaintAssign": {
+      "va": "0x004893FB",
+      "length": 121
+    },
+    "PaintChapterLookup": {
+      "va": "0x00805980",
+      "length": 240
+    },
+    "AiHeroPaintReturn": {
+      "va": "0x0048A77C",
+      "length": 5
+    },
+    "AiHeroEquipmentSite": {
+      "va": "0x0046417F",
+      "length": 6
+    },
+    "AiHeroEquipmentModel": {
+      "va": "0x0046405E",
+      "length": 8
+    },
+    "PaintRaceNameToId": {
+      "va": "0x007A0210",
+      "length": 176
+    },
+    "PaintRaceIdToName": {
+      "va": "0x007A02C0",
+      "length": 48
+    },
+    "HeroReady": {
+      "va": "0x0048A16E",
+      "length": 6
+    },
+    "HeroCancel": {
+      "va": "0x0048A417",
+      "length": 5
+    },
+    "HeroTokenCapture": {
+      "va": "0x0048AFEE",
+      "length": 5
+    },
+    "ArmyPaintSelect": {
+      "va": "0x004941A2",
+      "length": 6
+    },
+    "ArmyPaintStockComposite": {
+      "va": "0x00494165",
+      "length": 61
+    },
+    "ArmyPaintPreview": {
+      "va": "0x0048A738",
+      "length": 6
+    },
+    "HeroCancelEpilogue": {
+      "va": "0x0048A4E3",
+      "length": 7
+    },
+    "HeroHide": {
+      "va": "0x0048A5E9",
+      "length": 19
+    },
+    "HeroSelect": {
+      "va": "0x0048AF93",
+      "length": 19
+    }
+  },
+  "preview_windows": {
+    "HeroReadBytes": {
+      "va": "0x00464182",
+      "length": 5
+    },
+    "InventoryReadBytes": {
+      "va": "0x004A4FC2",
+      "length": 5
+    },
+    "InventoryAbilitiesAndTraitsReadBytes": {
+      "va": "0x004A4850",
+      "length": 5
+    },
+    "HeroRenderBytes": {
+      "va": "0x0048A738",
+      "length": 73
+    },
+    "HeroConstructorBytes": {
+      "va": "0x0046405E",
+      "length": 8
+    },
+    "HeroInventoryProviderBytes": {
+      "va": "0x00464175",
+      "length": 13
+    },
+    "HeroInventoryBranchBytes": {
+      "va": "0x00464187",
+      "length": 2
+    },
+    "InventoryRenderBytes": {
+      "va": "0x004A4FB0",
+      "length": 18
+    },
+    "InventorySelectedRowBytes": {
+      "va": "0x004A4FC7",
+      "length": 19
+    },
+    "InventoryRenderFrameBytes": {
+      "va": "0x00DAAED4",
+      "length": 31
+    },
+    "InventoryRenderReturnBytes": {
+      "va": "0x004A516C",
+      "length": 5
+    },
+    "InventoryStatsEntryBytes": {
+      "va": "0x004A3B02",
+      "length": 41
+    },
+    "InventoryStatsUseRowBytes": {
+      "va": "0x004A3B30",
+      "length": 12
+    },
+    "InventoryStatsReturnBytes": {
+      "va": "0x004A3EF7",
+      "length": 3
+    },
+    "InventoryAbilitiesAndTraitsEntryBytes": {
+      "va": "0x004A481A",
+      "length": 54
+    },
+    "InventoryAbilitiesAndTraitsUseRowBytes": {
+      "va": "0x004A4855",
+      "length": 14
+    },
+    "InventoryAbilitiesAndTraitsReturnBytes": {
+      "va": "0x004A4C9C",
+      "length": 5
+    },
+    "InventoryActorReadBytes": {
+      "va": "0x004A4FD2",
+      "length": 15
+    },
+    "InventoryActorRacePaintBytes": {
+      "va": "0x004A5033",
+      "length": 19
+    },
+    "InventoryCreateActorBytes": {
+      "va": "0x004A5060",
+      "length": 13
+    },
+    "InventoryActorBlueprintArgumentBytes": {
+      "va": "0x004A8131",
+      "length": 14
+    },
+    "InventoryActorBlueprintStoreBytes": {
+      "va": "0x004A7A1A",
+      "length": 12
+    },
+    "InventoryActorVectorBytes": {
+      "va": "0x004A80AC",
+      "length": 15
+    },
+    "HeroOpenConstructorCallBytes": {
+      "va": "0x0048A142",
+      "length": 13
+    },
+    "HeroSelectConstructorCallBytes": {
+      "va": "0x0048B060",
+      "length": 13
+    },
+    "PaintHeroSelectionBytes": {
+      "va": "0x0048B02E",
+      "length": 9
+    },
+    "PaintInventoryRaceBytes": {
+      "va": "0x007DDD10",
+      "length": 10
+    },
+    "PaintSelectionHistoryBytes": {
+      "va": "0x004941E9",
+      "length": 8
+    },
+    "PaintDefinitionLookupBytes": {
+      "va": "0x00805BD0",
+      "length": 11
+    },
+    "PaintPreviewEntryBytes": {
+      "va": "0x0048A738",
+      "length": 14
+    },
+    "PaintDropdownDispatchBytes": {
+      "va": "0x00493B78",
+      "length": 37
+    },
+    "PaintDropdownSelectRowBytes": {
+      "va": "0x00AE55D0",
+      "length": 8
+    },
+    "PaintDropdownReadRowBytes": {
+      "va": "0x00AE56A0",
+      "length": 8
+    },
+    "PaintSelectionEntryBytes": {
+      "va": "0x004941A2",
+      "length": 6
+    },
+    "PaintFilterEntryBytes": {
+      "va": "0x00812900",
+      "length": 14
+    },
+    "PaintChapterLookupEntryBytes": {
+      "va": "0x00805980",
+      "length": 14
+    },
+    "PaintDefinitionOrdinalEntryBytes": {
+      "va": "0x00494207",
+      "length": 10
+    },
+    "RendererPaintAssignmentBytes": {
+      "va": "0x004A8FB2",
+      "length": 25
+    },
+    "RendererPaintMaterialEntryBytes": {
+      "va": "0x004A83F3",
+      "length": 14
+    }
+  },
+  "preview_windows_sha256": "EE5C6FB2E5DD9EF53A3D9632D1A5FA8AB7FEB413955CAA2C4BD44578A844C9C2",
+  "results_windows": {
+    "ManagerEventBytes": {
+      "va": "0x007A5440",
+      "length": 19
+    },
+    "DebriefApplyArguments": {
+      "va": "0x00ADADE9",
+      "length": 11
+    },
+    "DebriefApplyResume": {
+      "va": "0x00ADADF9",
+      "length": 8
+    },
+    "ApplyExperienceEntry": {
+      "va": "0x007E1B60",
+      "length": 7
+    },
+    "ApplyExperienceStore": {
+      "va": "0x007E1BDC",
+      "length": 8
+    },
+    "AwardExperienceReceiver": {
+      "va": "0x00833265",
+      "length": 12
+    },
+    "CollectResultArguments": {
+      "va": "0x00408096",
+      "length": 2
+    },
+    "CollectResultResume": {
+      "va": "0x0040809D",
+      "length": 9
+    },
+    "StoreResultArguments": {
+      "va": "0x004080AC",
+      "length": 1
+    },
+    "StoreResultResume": {
+      "va": "0x004080B2",
+      "length": 6
+    },
+    "SaveProfileArguments": {
+      "va": "0x007A538E",
+      "length": 2
+    },
+    "SaveProfileResume": {
+      "va": "0x007A5395",
+      "length": 7
+    },
+    "SaveProfileEntry": {
+      "va": "0x007A4F80",
+      "length": 12
+    },
+    "ActivateEntry": {
+      "va": "0x00ADA640",
+      "length": 8
+    },
+    "TextEntry": {
+      "va": "0x00688960",
+      "length": 13
+    },
+    "ImageEntry": {
+      "va": "0x00687B40",
+      "length": 14
+    },
+    "VisibilityEntry": {
+      "va": "0x00685660",
+      "length": 19
+    }
+  },
+  "results_windows_sha256": "DAA21A5BD36AF122FBBEAA98E43EC9C88B55A4ED585EEA1DA010FBD6E17674AA",
+  "hero_editor_windows_sha256": "2199E1C62249EB69E62D1005E282EA9A0AE09E3B572078FC5768CA8CB1F85D14",
+  "heroes": [
+    {
+      "hero": "eld_farseer",
+      "offset": 33470666,
+      "page": 0,
+      "race": "race_eldar",
+      "session_token": "farseer"
+    },
+    {
+      "hero": "ork_mekboy",
+      "offset": 33474941,
+      "page": 1,
+      "race": "race_ork",
+      "session_token": "mekboy"
+    },
+    {
+      "hero": "sm_captain",
+      "offset": 33478925,
+      "page": 2,
+      "race": "race_marine",
+      "session_token": "tacmarine"
+    },
+    {
+      "hero": "tyr_hive_tyrant",
+      "offset": 33483156,
+      "page": 3,
+      "race": "race_tyranid",
+      "session_token": "hive_tyrant"
+    },
+    {
+      "hero": "csm_sorcerer",
+      "offset": 33487273,
+      "page": 4,
+      "race": "race_chaos",
+      "session_token": "chaos_sorcerer"
+    },
+    {
+      "hero": "ig_commander",
+      "offset": 33491383,
+      "page": 5,
+      "race": "race_imperial_guard",
+      "session_token": "ig_commander"
+    },
+    {
+      "hero": "tau_commander",
+      "offset": 33495872,
+      "page": 6,
+      "race": "race_tau",
+      "session_token": "tau_commander"
+    },
+    {
+      "hero": "necron_overlord",
+      "offset": 33499876,
+      "page": 7,
+      "race": "race_necron",
+      "session_token": "necron_overlord"
+    }
+  ],
+  "list1_groups_per_page": 3,
+  "loadout_header_sha256": "0C2338923DC07294604997AB0B7D8CCD1785014A345FC0654C2C1370E4AD54E7",
+  "game_state_nonzero_targets": 0,
+  "game_state_projection_sha256": "D3B546CF42DFDE6A6F633A7F9A43FF3549D3D974249FF22124E0A44926071150",
+  "game_state_site_bytes": 17,
+  "game_state_sites": 1,
+  "game_state_template_sha256": "C275A1245A577219F0FE1DE46AE136A0890CC55E9C4ED1E3C9BC01D4766A9067",
+  "game_state_wrapper_bytes": 22,
+  "original_slices_sha256": "79B96565DCACEA393CB4A5797178C579DC4DE7D181FF9D50CFACBFB3DE5F7E19",
+  "rb2_bytes": 48143657,
+  "rb2_sha256": "BB5BA359FB1DAE7AF9708F8851C767CC3FD8AE5132A52145F413303FFE6964B5",
+  "receiver_template_sha256": "A7447A9AABD002AA774364DD5F82977A1AFB298AE0C957DFF0D340D0ACDA7408",
+  "witness_bitmap_hex": "03951808bf1750fdfb37aedec7991bded7dfff1fdea8b9ffefcffeb57d467f",
+  "witness_bitmap_sha256": "70E4D535E54E8B281EE05D59D1443958BEDA2DF0630B326A63249486C425FD99",
+  "witness_total": 248,
+  "witness_true": 160
+}

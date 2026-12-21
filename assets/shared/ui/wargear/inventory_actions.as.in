@@ -1,0 +1,193 @@
+var g_lssAiInventoryOwnershipLatched = false;
+var g_lssAiInventoryOwnerValid = false;
+var g_lssAiInventoryEditorSlot = 0;
+var g_lssAiInventoryCanonicalHero = {{UNBOUND_HERO_ID}};
+var g_lssAiInventoryGeneration = 0;
+var g_lssAiInventoryRequestToken = 0;
+
+// HOST owns the stock inventory movie separately from the companion Ready
+// binding. Its token remains latched while closed input is being retired.
+var g_lssHostInventoryMode = 0;
+var g_lssHostInventoryGeneration = 0;
+var g_lssHostInventoryToken = 0;
+
+function LssHostInventoryOwnerMatches(mode, generation, token)
+{
+   return g_lssHostInventoryToken != 0 &&
+          Number(mode) == g_lssHostInventoryMode &&
+          Number(generation) == g_lssHostInventoryGeneration &&
+          Number(token) == g_lssHostInventoryToken;
+}
+
+function Receive_SetLssHostInventoryInputOwner(mode, generation, token)
+{
+   if(arguments.length != 3 || g_lssAiInventoryOwnershipLatched ||
+      !LssAiInventoryIsInteger(mode) || (Number(mode) != 1 && Number(mode) != 2) ||
+      !LssAiInventoryIsInteger(generation) || Number(generation) < 1 ||
+      Number(generation) > 4294967295 || !LssAiInventoryIsInteger(token) ||
+      Number(token) < 1 || Number(token) > 2147483647)
+      return false;
+   if(g_lssHostInventoryToken != 0)
+      return LssHostInventoryOwnerMatches(mode,generation,token);
+   if(typeof(g_DraggingEquippedWargear) != "boolean" ||
+      typeof(g_DraggingUnEquippedWargear) != "boolean") return false;
+   g_lssHostInventoryMode = Number(mode);
+   g_lssHostInventoryGeneration = Number(generation);
+   g_lssHostInventoryToken = Number(token);
+   return LssHostInventoryOwnerMatches(mode,generation,token);
+}
+
+// These are the two stock drag lifetimes. Cancel the visual drag directly;
+// calling the stock release-outside handler could equip or unequip an item.
+function Receive_ResetLssHostInventoryDrag(mode, generation, token)
+{
+   if(arguments.length != 3 || !LssHostInventoryOwnerMatches(mode,generation,token) ||
+      typeof(g_DraggingEquippedWargear) != "boolean" ||
+      typeof(g_DraggingUnEquippedWargear) != "boolean") return false;
+   if(g_DraggingEquippedWargear)
+   {
+      var equipped = g_DraggedEquippedWargearMC;
+      if(equipped == undefined || equipped._name != "dragged_equipped" ||
+         equipped._parent == undefined) return false;
+      var equippedParent = equipped._parent;
+      equipped.removeMovieClip();
+      if(equippedParent.dragged_equipped != undefined) return false;
+      g_DraggingEquippedWargear = false;
+   }
+   if(g_DraggingUnEquippedWargear)
+   {
+      var available = g_DraggedUnEquippedWargearMC;
+      if(available == undefined || available._name != "dragged_unequipped" ||
+         available._parent == undefined) return false;
+      var availableParent = available._parent;
+      available.removeMovieClip();
+      if(availableParent.dragged_unequipped != undefined) return false;
+      g_DraggingUnEquippedWargear = false;
+   }
+   g_DraggedEquippedWargearMC = undefined;
+   g_DraggedUnEquippedWargearMC = undefined;
+   return !g_DraggingEquippedWargear && !g_DraggingUnEquippedWargear &&
+          g_DraggedEquippedWargearMC == undefined && g_DraggedUnEquippedWargearMC == undefined &&
+          LssHostInventoryOwnerMatches(mode,generation,token);
+}
+
+function Receive_ReleaseLssHostInventoryInputOwner(mode, generation, token)
+{
+   if(arguments.length != 3 || !LssHostInventoryOwnerMatches(mode,generation,token) ||
+      !Receive_ResetLssHostInventoryDrag(mode,generation,token)) return false;
+   g_lssHostInventoryMode = 0;
+   g_lssHostInventoryGeneration = 0;
+   g_lssHostInventoryToken = 0;
+   return g_lssHostInventoryToken == 0;
+}
+
+function Send_OnRelease()
+{
+   if(g_lssAiInventoryOwnershipLatched && this == accept_btn)
+   {
+      if(g_lssAiInventoryOwnerValid)
+      {
+         LssAiInventoryEmitReady();
+      }
+      return;
+   }
+   {{OWNED_STOCK_FALLBACK}}
+}
+
+function LssAiInventoryIsInteger(value)
+{
+   var numberValue = Number(value);
+   return !isNaN(numberValue) && numberValue == Math.floor(numberValue);
+}
+
+function Receive_SetLssAiInventoryEditorState(active, editorSlot, canonicalHero, generation, requestToken)
+{
+   if(arguments.length != 5 || !LssAiInventoryIsInteger(active))
+   {
+      if(Number(active) == 1)
+      {
+         if(g_lssHostInventoryToken != 0) return false;
+         g_lssAiInventoryOwnershipLatched = true;
+         g_lssAiInventoryOwnerValid = false;
+      }
+      return false;
+   }
+   if(Number(active) == 0)
+   {
+      if(!g_lssAiInventoryOwnershipLatched)
+      {
+         return true;
+      }
+      if(g_lssAiInventoryEditorSlot != Number(editorSlot) ||
+         g_lssAiInventoryCanonicalHero != Number(canonicalHero) ||
+         g_lssAiInventoryGeneration != Number(generation) ||
+         g_lssAiInventoryRequestToken != Number(requestToken))
+      {
+         return false;
+      }
+      g_lssAiInventoryOwnershipLatched = false;
+      g_lssAiInventoryOwnerValid = false;
+      g_lssAiInventoryEditorSlot = 0;
+      g_lssAiInventoryCanonicalHero = {{UNBOUND_HERO_ID}};
+      g_lssAiInventoryGeneration = 0;
+      g_lssAiInventoryRequestToken = 0;
+      return true;
+   }
+
+   if(g_lssHostInventoryToken != 0) return false;
+
+   // An attempted AI claim is fail-closed: malformed or stale ownership cannot fall
+   // through to the stock host Ready callback.
+   g_lssAiInventoryOwnershipLatched = true;
+   g_lssAiInventoryOwnerValid = false;
+   if(Number(active) != 1 || !LssAiInventoryIsInteger(editorSlot) ||
+      !LssAiInventoryIsInteger(canonicalHero) || !LssAiInventoryIsInteger(generation) ||
+      !LssAiInventoryIsInteger(requestToken) ||
+      (Number(editorSlot) != 1 && Number(editorSlot) != 2) ||
+      Number(canonicalHero) < 0 || Number(canonicalHero) > {{MAX_CANONICAL_HERO_ID}} ||
+      Number(generation) < 1 || Number(generation) > 4294967295 ||
+      Number(requestToken) < 1 || Number(requestToken) > 2147483647)
+   {
+      return false;
+   }
+   g_lssAiInventoryEditorSlot = Number(editorSlot);
+   g_lssAiInventoryCanonicalHero = Number(canonicalHero);
+   g_lssAiInventoryGeneration = Number(generation);
+   g_lssAiInventoryRequestToken = Number(requestToken);
+   g_lssAiInventoryOwnerValid = true;
+   return true;
+}
+
+function LssAiInventoryEmitReady()
+{
+   if(!g_lssAiInventoryOwnershipLatched)
+   {
+      return false;
+   }
+   if(!g_lssAiInventoryOwnerValid)
+   {
+      return true;
+   }
+   var eventArgs = "1;" + String(g_lssAiInventoryEditorSlot) + ";" +
+                   String(g_lssAiInventoryCanonicalHero) + ";" +
+                   String(g_lssAiInventoryGeneration) + ";" +
+                   String(g_lssAiInventoryRequestToken) + ";6;0";
+   fscommand("OnLssAiInventoryDraftEvent",eventArgs);
+   return true;
+}
+
+function Receive_ProbeLssAiInventoryReadyBinding()
+{
+   if(!g_lssAiInventoryOwnershipLatched || !g_lssAiInventoryOwnerValid)
+   {
+      return false;
+   }
+   var eventArgs = "1;" + String(g_lssAiInventoryEditorSlot) + ";" +
+                   String(g_lssAiInventoryCanonicalHero) + ";" +
+                   String(g_lssAiInventoryGeneration) + ";" +
+                   String(g_lssAiInventoryRequestToken) + ";0;0";
+   fscommand("OnLssAiInventoryDraftEvent",eventArgs);
+   return true;
+}
+
+accept_btn.onRelease = Send_OnRelease;

@@ -1,0 +1,756 @@
+if _G.LssAbilityRuntimeInstalled then return end
+_G.LssAbilityRuntimeInstalled = true
+
+local function LssRtIsSpawned(sgroup)
+	return sgroup ~= nil and SGroup_CountSpawned(sgroup) > 0
+end
+
+local function LssRtIsFsRuntime()
+	return _G.LssFsMissionOverlayInstalled == true or _G.LssFsMissionRuntimeInstalled == true
+end
+
+local function LssRtGroupPopulated(grp)
+	if grp == nil then return false end
+	if type(Util_CountGroup) == "function" then
+		return Util_CountGroup(grp) > 0
+	end
+	if scartype(grp) == ST_EGROUP then
+		return EGroup_CountSpawned(grp) > 0
+	end
+	return SGroup_CountSpawned(grp) > 0
+end
+
+local function LssRtSafeAbilityId(blueprint)
+	if type(blueprint) ~= "string" or blueprint == "" then return nil end
+	if type(Util_GetAbilityID) ~= "function" then return nil end
+	local ok, id = pcall(Util_GetAbilityID, blueprint)
+	if ok and id ~= nil then return id end
+	return nil
+end
+
+local function LssRtSafeSquadId(squad)
+	if squad == nil then return nil end
+	if type(Squad_GetGameID) ~= "function" then return squad end
+	local ok, gid = pcall(Squad_GetGameID, squad)
+	if not ok or gid == nil then return nil end
+	if type(Squad_IsValid) == "function" then
+		local okV, valid = pcall(Squad_IsValid, gid)
+		if not okV or not valid then return nil end
+	end
+	return gid
+end
+
+local function LssRtSafeEntityId(entity)
+	if entity == nil then return nil end
+	if type(Entity_GetGameID) ~= "function" then return entity end
+	local ok, eid = pcall(Entity_GetGameID, entity)
+	if not ok or eid == nil then return nil end
+	if type(Entity_IsValid) == "function" then
+		local okV, valid = pcall(Entity_IsValid, eid)
+		if not okV or not valid then return nil end
+	end
+	return eid
+end
+
+local function LssRtResolveEntity(obj)
+	if obj == nil or type(scartype) ~= "function" then return nil end
+	local kind = scartype(obj)
+	if kind == ST_ENTITY then
+		if LssRtSafeEntityId(obj) ~= nil then
+			return obj
+		end
+		return nil
+	end
+	if kind == ST_SQUAD then
+		if LssRtSafeSquadId(obj) ~= nil then
+			local okC, cnt = pcall(Squad_Count, obj)
+			if okC and cnt ~= nil and cnt > 0 then
+				return Squad_EntityAt(obj, 0)
+			end
+		end
+		return nil
+	end
+	if kind == ST_SGROUP and LssRtIsSpawned(obj) then
+		local sq = SGroup_GetRandomSpawnedSquad(obj)
+		if sq ~= nil and Squad_Count(sq) > 0 then
+			return Squad_EntityAt(sq, 0)
+		end
+	end
+	return nil
+end
+
+local function LssRtResolveSquad(obj)
+	if obj == nil or type(scartype) ~= "function" then return nil end
+	local kind = scartype(obj)
+	if kind == ST_SQUAD then
+		if LssRtSafeSquadId(obj) ~= nil then
+			return obj
+		end
+		return nil
+	end
+	if kind == ST_ENTITY and type(Entity_GetSquad) == "function" then
+		if LssRtSafeEntityId(obj) == nil then return nil end
+		local okSq, sq = pcall(Entity_GetSquad, obj)
+		if okSq and sq ~= nil and LssRtSafeSquadId(sq) ~= nil then
+			return sq
+		end
+		return nil
+	end
+	if kind == ST_SGROUP and LssRtIsSpawned(obj) then
+		return SGroup_GetRandomSpawnedSquad(obj)
+	end
+	return nil
+end
+
+local function LssRtResolveUnit(obj)
+	local entity = LssRtResolveEntity(obj)
+	if entity == nil or not (Survive and Survive.assets and Survive.assets.entities) then
+		return nil
+	end
+	local eid = LssRtSafeEntityId(entity)
+	if eid == nil then return nil end
+	return Survive.assets.entities[eid]
+end
+
+local function LssRtResolvePlayer(obj)
+	if obj == nil or type(scartype) ~= "function" then return nil end
+	local kind = scartype(obj)
+	if kind == ST_PLAYER then return obj end
+	if kind == ST_ENTITY then
+		if LssRtSafeEntityId(obj) == nil then
+			return nil
+		end
+		local ok, owner = pcall(Util_GetPlayerOwner, obj)
+		return ok and owner or nil
+	end
+	if kind == ST_SQUAD then
+		if LssRtSafeSquadId(obj) == nil then
+			return nil
+		end
+		local ok, owner = pcall(Util_GetPlayerOwner, obj)
+		return ok and owner or nil
+	end
+	if kind == ST_SGROUP and LssRtIsSpawned(obj) then
+		return Util_GetPlayerOwner(obj)
+	end
+	return nil
+end
+
+function Survive_ConsumeMinions(caster, target)
+	local casterEntity = LssRtResolveEntity(caster)
+	if casterEntity == nil then return false end
+	local casterUnit = LssRtResolveUnit(casterEntity)
+	if type(casterUnit) ~= "table" or type(casterUnit.minionList) ~= "table" then
+		return false
+	end
+	local fsOnlyDopp = (_G.LssFsMissionOverlayInstalled == true)
+	for _, minion in pairs(casterUnit.minionList) do
+		if type(minion) == "table" and (not fsOnlyDopp or minion.summonedDoppelganger == true) then
+			if LssRtIsSpawned(minion.sgroup) and type(Util_SetAnimatorAction) == "function" then
+				pcall(Util_SetAnimatorAction, minion.sgroup, "abilities\\chaos\\sorceror_consume_devoured")
+			end
+			if type(minion.Kill) == "function" then
+				pcall(minion.Kill, minion)
+			end
+		end
+	end
+	return false
+end
+
+function Survive_ChaosFissures(caster, target)
+	local casterEntity = LssRtResolveEntity(caster)
+	if casterEntity == nil then return true end
+	local casterUnit = LssRtResolveUnit(casterEntity)
+	if type(casterUnit) ~= "table" or not LssRtIsSpawned(casterUnit.sgroup) then
+		return true
+	end
+	local now = World_GetGameTime()
+	local randomTime = LssRtIsFsRuntime() and World_GetRand(1, 3) or World_GetRand(6, 14)
+	casterUnit.chaosFissureTime = casterUnit.chaosFissureTime or (now + randomTime)
+	if now > casterUnit.chaosFissureTime and LssRtIsSpawned(casterUnit.sgroup) then
+		local isKo = (type(casterUnit.IsKO) == "function" and casterUnit:IsKO()) or false
+		if not isKo then
+			local abId = LssRtSafeAbilityId("ability\\core\\race_chaos\\survive\\chaos_fissures_scar")
+			if abId ~= nil then
+				local position = Util_GetRandomPosition(casterEntity, 25, 6)
+				if position ~= nil then
+					if type(Util_SetAnimatorAction) == "function" then
+						pcall(Util_SetAnimatorAction, casterEntity, "abilities\\chaos\\warp_rift")
+					end
+					Cmd_PlayerAbilityPos(casterUnit.player, abId, position)
+				end
+			end
+		end
+		casterUnit.chaosFissureTime = nil
+	end
+	return true
+end
+
+function Survive_BounceFireball(caster, target)
+	if target == nil then return false end
+	local player = LssRtResolvePlayer(caster) or World_GetPlayerAt(1)
+	if player == nil then return false end
+	local okPos, targetPos = pcall(Util_GetPosition, target)
+	if not okPos or targetPos == nil then return false end
+	local sgroup = SGroup_Create("")
+	Util_CreateSquadsAtMarker(
+		player,
+		sgroup,
+		"sbps\\core\\race_chaos\\survive\\invisible_fireball",
+		targetPos,
+		1,
+		1
+	)
+	local position = Util_GetRandomPosition(sgroup, 12, 3)
+	local abId = LssRtSafeAbilityId("ability\\core\\race_chaos\\survive\\fireball_bounce")
+	if abId ~= nil then
+		Cmd_Ability(sgroup, abId, position)
+	end
+	Rule_AddOneShot(function()
+		SGroup_DestroyAllSquads(sgroup)
+		if type(Util_GroupDelete) == "function" then
+			pcall(Util_GroupDelete, sgroup)
+		end
+	end, 2)
+	return false
+end
+
+function Action_RetreatToPosition(caster, target)
+	if caster == nil or target == nil then return false end
+	CommanderRetreat = CommanderRetreat or {}
+	local sgroupid = SGroup_CreateIfNotFound("ig_retreatsquad")
+	SGroup_Add(sgroupid, caster)
+	local slot = nil
+	if Squad_HasUpgrade(caster, Util_GetUpgradeID("upgrade\\core\\race_imperial_guard\\survive\\commander_is_player_1")) then
+		slot = "position_player_1"
+	elseif Squad_HasUpgrade(caster, Util_GetUpgradeID("upgrade\\core\\race_imperial_guard\\survive\\commander_is_player_2")) then
+		slot = "position_player_2"
+	elseif Squad_HasUpgrade(caster, Util_GetUpgradeID("upgrade\\core\\race_imperial_guard\\survive\\commander_is_player_3")) then
+		slot = "position_player_3"
+	end
+	if slot ~= nil then
+		CommanderRetreat[slot] = target
+	end
+	Cmd_RetreatToLocation(sgroupid, target)
+	SGroup_Remove(sgroupid, caster)
+	return false
+end
+
+function Action_RetreatStormtroopersToPosition(caster, target)
+	if target == nil or type(CommanderRetreat) ~= "table" then return false end
+	local sgroupid = SGroup_CreateIfNotFound("ig_retreatsquad")
+	SGroup_Add(sgroupid, target)
+	local pos = nil
+	if Squad_HasUpgrade(target, Util_GetUpgradeID("upgrade\\core\\race_imperial_guard\\survive\\commander_is_player_1")) then
+		pos = CommanderRetreat.position_player_1
+	elseif Squad_HasUpgrade(target, Util_GetUpgradeID("upgrade\\core\\race_imperial_guard\\survive\\commander_is_player_2")) then
+		pos = CommanderRetreat.position_player_2
+	elseif Squad_HasUpgrade(target, Util_GetUpgradeID("upgrade\\core\\race_imperial_guard\\survive\\commander_is_player_3")) then
+		pos = CommanderRetreat.position_player_3
+	end
+	if pos ~= nil then
+		Cmd_RetreatToLocation(sgroupid, pos)
+	end
+	SGroup_Remove(sgroupid, target)
+	return false
+end
+
+if type(Team_GetAllSquadsNearMarker) == "function" and type(Util_CreateGroup) == "function" then
+	function Survive_ConfuseTarget(caster, target)
+		local targetSquad = LssRtResolveSquad(target or caster)
+		if targetSquad == nil then return false end
+		local targetUnit = LssRtResolveUnit(targetSquad)
+		if type(targetUnit) ~= "table" or targetUnit.team == nil then return false end
+
+		local maxDistance = 60
+		local sgroup = Util_CreateGroup("FindNewTargetTemp" .. tostring(caster) .. "-" .. tostring(targetSquad), targetSquad)
+		local targetsgroup = SGroup_CreateIfNotFound("FindNewTargetTargetTemp" .. tostring(caster) .. "-" .. tostring(targetSquad))
+		SGroup_Clear(targetsgroup)
+		Team_GetAllSquadsNearMarker(targetUnit.team, targetsgroup, Util_GetPosition(sgroup), maxDistance)
+		local randomPosition = Util_GetRandomPosition(sgroup, 8, 3)
+		local numTarget = SGroup_CountSpawned(targetsgroup)
+
+		if numTarget > 0 and LssRtIsSpawned(sgroup) then
+			local casterPosition = Util_GetPosition(sgroup)
+			local squad = SGroup_GetRandomSpawnedSquad(targetsgroup)
+			local distance = maxDistance + 1
+			for i = 1, numTarget do
+				local newSquad = SGroup_GetSpawnedSquadAt(targetsgroup, i)
+				if newSquad ~= nil then
+					local squadDistance = World_DistancePointToPoint(casterPosition, Util_GetPosition(newSquad))
+					if squadDistance < distance then
+						squad = newSquad
+						distance = squadDistance
+					end
+				end
+			end
+			Cmd_Move(sgroup, randomPosition)
+			if squad ~= nil then
+				Cmd_Attack(sgroup, squad, false)
+			end
+			local spawnedSq = SGroup_GetRandomSpawnedSquad(sgroup)
+			local unit = spawnedSq ~= nil and LssRtResolveUnit(spawnedSq) or nil
+			if type(unit) == "table" then
+				unit.enemyTeam = targetUnit.team
+				Rule_AddOneShot(function() unit.enemyTeam = nil end, 10)
+			end
+		elseif LssRtIsSpawned(sgroup) then
+			Cmd_StopSquads(sgroup)
+			Cmd_Move(sgroup, randomPosition)
+			local farRandom = Util_GetRandomPosition(randomPosition, 20, 10)
+			Cmd_Move(sgroup, farRandom, true)
+		end
+
+		local casterSq = LssRtResolveSquad(caster)
+		if casterSq ~= nil and Squad_GetGameID(casterSq) == Squad_GetGameID(targetSquad) then
+			caster = targetUnit.confuseCaster or caster
+		end
+		if type(Survive_SetAttributeKills) == "function" then
+			pcall(Survive_SetAttributeKills, caster, targetSquad, true)
+			if caster ~= nil and (LssRtResolveEntity(caster) ~= nil or LssRtResolveSquad(caster) ~= nil) and
+				type(Rule_AddOneShot) == "function" then
+				local suffix = tostring(Squad_GetGameID(targetSquad)) .. "_" .. tostring(World_GetRand(1, 10000))
+				local casterGroup = Util_CreateGroup("lss_conf_c_" .. suffix, caster)
+				local targetGroup = Util_CreateGroup("lss_conf_t_" .. suffix, targetSquad)
+				Rule_AddOneShot(function()
+					if LssRtGroupPopulated(casterGroup) and LssRtGroupPopulated(targetGroup) then
+						pcall(Survive_SetAttributeKills, caster, targetSquad, false)
+					end
+					if type(Util_GroupDelete) == "function" then
+						pcall(Util_GroupDelete, casterGroup)
+						pcall(Util_GroupDelete, targetGroup)
+					end
+				end, 10)
+			end
+		end
+		if type(Util_GroupDelete) == "function" then
+			Util_GroupDelete(sgroup)
+			Util_GroupDelete(targetsgroup)
+		end
+		return false
+	end
+end
+
+if Action_ConfuseTarget == nil then
+	function Action_ConfuseTarget(caster, target)
+		if type(Survive_ConfuseTarget) == "function" then
+			return Survive_ConfuseTarget(caster, target)
+		end
+		return false
+	end
+end
+
+function Survive_MassConfusion(caster, target)
+	local confuseId = LssRtSafeAbilityId("ability\\core\\race_eldar\\survive\\confuse_scar")
+	if confuseId == nil then return false end
+	local casterPlayer = LssRtResolvePlayer(caster)
+	local sgroup = SGroup_Create("")
+	SGroup_Clear(sgroup)
+
+	if casterPlayer ~= nil and type(World_GetPlayerCount) == "function" and type(Player_GetTeam) == "function" then
+		local casterTeam = Player_GetTeam(casterPlayer)
+		local jerkId = Survive and Survive.data and Survive.data.jerkNPC and Player_GetID(Survive.data.jerkNPC) or nil
+		local seen = {}
+		local count = World_GetPlayerCount()
+		for i = 1, count do
+			local p = World_GetPlayerAt(i)
+			if p ~= nil and Player_GetTeam(p) ~= casterTeam and (jerkId == nil or Player_GetID(p) ~= jerkId) then
+				local pSquads = Player_GetSquads(p)
+				local pCount = SGroup_CountSpawned(pSquads)
+				for j = 1, pCount do
+					local sq = SGroup_GetSpawnedSquadAt(pSquads, j)
+					if sq ~= nil then
+						local gid = Squad_GetGameID(sq)
+						if gid == nil or not seen[gid] then
+							if gid ~= nil then seen[gid] = true end
+							SGroup_Add(sgroup, sq)
+						end
+					end
+				end
+			end
+		end
+	elseif Survive and Survive.data and Survive.data.enemyNPC ~= nil and type(Player_GetSquads) == "function" then
+		local pSquads = Player_GetSquads(Survive.data.enemyNPC)
+		local pCount = SGroup_CountSpawned(pSquads)
+		for j = 1, pCount do
+			local sq = SGroup_GetSpawnedSquadAt(pSquads, j)
+			if sq ~= nil then
+				SGroup_Add(sgroup, sq)
+			end
+		end
+	end
+
+	local numSquads = SGroup_CountSpawned(sgroup)
+	if numSquads <= 0 then
+		if type(Util_GroupDelete) == "function" then Util_GroupDelete(sgroup) end
+		return false
+	end
+
+	local squadTable = {}
+	if numSquads > 1 then
+		for i = 1, numSquads do
+			table.insert(squadTable, SGroup_GetSpawnedSquadAt(sgroup, i))
+		end
+		for i = 1, #squadTable do
+			local rand = World_GetRand(1, #squadTable)
+			squadTable[i], squadTable[rand] = squadTable[rand], squadTable[i]
+		end
+		local limit = math.ceil(numSquads * 0.3)
+		while #squadTable > limit do
+			table.remove(squadTable, 1)
+		end
+	else
+		table.insert(squadTable, SGroup_GetSpawnedSquadAt(sgroup, 1))
+	end
+
+	SGroup_Clear(sgroup)
+	for _, sq in ipairs(squadTable) do
+		SGroup_Add(sgroup, sq)
+		local unit = LssRtResolveUnit(sq)
+		if type(unit) == "table" then
+			unit.confuseCaster = caster
+		end
+	end
+
+	Cmd_Ability(sgroup, confuseId)
+	if type(Util_GroupDelete) == "function" then
+		Util_GroupDelete(sgroup)
+	end
+	return false
+end
+
+function Survive_RetreatBehindGate(caster, target)
+	local squad = LssRtResolveSquad(target)
+	if squad == nil then return false end
+	local unit = LssRtResolveUnit(squad)
+	local sgroup = Util_CreateGroup("", squad)
+	local enemyNpcId = Survive and Survive.data and Survive.data.enemyNPC and Player_GetID(Survive.data.enemyNPC) or nil
+	local sqOwner = Util_GetPlayerOwner(squad)
+	local isWaveUnit = type(unit) == "table" and unit.doppelganger ~= true and unit.summonedDoppelganger ~= true and
+		enemyNpcId ~= nil and sqOwner ~= nil and Player_GetID(sqOwner) == enemyNpcId
+
+	if type(unit) == "table" and type(unit.data) == "table" and unit.data.spawnGate ~= nil then
+		local position = unit.data.spawnPosition or Util_GetRandomPosition(squad, 60, 20)
+		local delay = math.floor(World_DistancePointToPoint(Util_GetPosition(sgroup), position) / 15.5)
+		Rule_AddOneShot(function() unit.data.spawnGate:Open(10) end, delay)
+		Cmd_RetreatToLocation(sgroup, position)
+	elseif isWaveUnit and WaveManager and type(WaveManager.waves) == "table" and
+		type(WaveManager.waves[WaveManager.currentWave]) == "table" and
+		type(WaveManager.waves[WaveManager.currentWave].entries) == "table" and
+		#WaveManager.waves[WaveManager.currentWave].entries > 0 then
+		local entries = WaveManager.waves[WaveManager.currentWave].entries
+		local entry = entries[World_GetRand(1, #entries)]
+		if type(entry) == "table" and entry.marker ~= nil and entry.gate ~= nil then
+			local position = Util_GetPosition(entry.marker)
+			local delay = math.floor(World_DistancePointToPoint(Util_GetPosition(sgroup), position) / 15.5)
+			Rule_AddOneShot(function() entry.gate:Open(10) end, delay)
+			Cmd_RetreatToLocation(sgroup, position)
+		else
+			Cmd_RetreatToLocation(sgroup, Util_GetRandomPosition(squad, 18, 8))
+		end
+	else
+		Cmd_RetreatToLocation(sgroup, Util_GetRandomPosition(squad, 18, 8))
+	end
+
+	if type(Util_GroupDelete) == "function" then
+		Util_GroupDelete(sgroup)
+	end
+	return false
+end
+
+function Survive_MoveLocalCameraToTarget(caster, target)
+	if target == nil or not (Survive and Survive.Player and type(Survive.Player.GetLocal) == "function") then
+		return false
+	end
+	local p = Survive.Player.GetLocal()
+	if type(p) ~= "table" or type(p.hero) ~= "table" or not LssRtIsSpawned(p.hero.sgroup) then
+		return false
+	end
+	local ownerSquad = SGroup_GetRandomSpawnedSquad(p.hero.sgroup)
+	if ownerSquad == nil then return false end
+	local pTarget = LssRtResolvePlayer(target)
+	local pOwner = Util_GetPlayerOwner(ownerSquad)
+	if pTarget ~= nil and pOwner ~= nil and Player_GetID(pTarget) == Player_GetID(pOwner) then
+		Camera_SetTarget(target, false)
+		Camera_MoveToDefaultAngle(false)
+	end
+	return false
+end
+
+local function LssRtGetTempProbeGroup(name)
+	if type(SGroup_CreateReplaceIfFound) == "function" then
+		return SGroup_CreateReplaceIfFound(name)
+	end
+	if type(SGroup_CreateIfNotFound) == "function" then
+		local sg = SGroup_CreateIfNotFound(name)
+		if sg ~= nil and type(SGroup_Clear) == "function" then
+			SGroup_Clear(sg)
+		end
+		return sg
+	end
+	return nil
+end
+
+local function LssRtResolveCasterSGroup(casterEntity, casterUnit)
+	if casterUnit ~= nil and casterUnit.sgroup ~= nil then
+		return casterUnit.sgroup
+	end
+	if type(Util_CreateGroup) == "function" and casterEntity ~= nil then
+		return Util_CreateGroup("lss_caster_" .. tostring(Entity_GetGameID(casterEntity)), casterEntity)
+	end
+	return nil
+end
+
+local function LssRtCopyCasterTeamColour(casterUnit, unit)
+	if casterUnit == nil or unit == nil or casterUnit.player == nil or unit.player == nil then return end
+	if type(unit.SetTeamColour) ~= "function" then return end
+	local jerkNpc = Survive and Survive.data and Survive.data.jerkNPC or nil
+	if Player_GetID(casterUnit.player) ~= Player_GetID(unit.player) and
+		(jerkNpc == nil or Player_GetID(unit.player) ~= Player_GetID(jerkNpc)) then
+		unit:SetTeamColour(Player_GetTeamColourName(casterUnit.player))
+	end
+end
+
+local function LssRtIncrementSimVar(casterUnit, simVariable, delta)
+	if casterUnit == nil then return end
+	if simVariable ~= nil or _G.LssFsMissionRuntimeInstalled == true then
+		casterUnit:IncrementSimVariable(simVariable, delta)
+	end
+end
+
+local function LssRtGetSimVar(casterUnit, simVariable)
+	if casterUnit == nil then return 0 end
+	if simVariable ~= nil or _G.LssFsMissionRuntimeInstalled == true then
+		return casterUnit:GetSimVariable(simVariable)
+	end
+	return 0
+end
+
+local function LssRtPrepareMinionUnit(casterEntity, target, targetPlayer, unitName, simVariable, noRespawn)
+	if targetPlayer == nil or type(unitName) ~= "string" then return nil end
+	local casterUnit = LssRtResolveUnit(casterEntity)
+	if type(casterUnit) ~= "table" then return nil end
+	if noRespawn and LssRtGetSimVar(casterUnit, simVariable) > 0 then return nil end
+	local unit = Survive.Unit:GetFromName(targetPlayer, unitName)
+	if type(unit) ~= "table" then return nil end
+	local okPos, position = pcall(Util_GetPosition, target)
+	if not okPos or position == nil then return nil end
+	local casterSGroup = LssRtResolveCasterSGroup(casterEntity, casterUnit)
+	if casterSGroup == nil then return nil end
+	LssRtCopyCasterTeamColour(casterUnit, unit)
+	return casterUnit, casterSGroup, unit, position
+end
+
+function Action_SpawnProtectorUnitForPlayer(caster, target, unitName, simVariable, delay, leash, noRespawn, noTab)
+	local casterEntity = LssRtResolveEntity(caster)
+	if casterEntity == nil or target == nil then return false end
+	local player = Util_GetPlayerOwner(casterEntity)
+	if player == nil then return false end
+	local relTable = Survive and Survive.data and Survive.data.playerRelationshipTable
+	local targetPlayer = (type(relTable) == "table" and relTable[Player_GetID(player)]) or player
+	local casterUnit, casterSGroup, unit, position = LssRtPrepareMinionUnit(
+		casterEntity, target, targetPlayer, unitName, simVariable, noRespawn)
+	if casterUnit == nil then return false end
+
+	LssRtIncrementSimVar(casterUnit, simVariable, 1)
+	Rule_AddOneShot(function()
+		if LssRtIsSpawned(casterSGroup) then
+			-- Final Stand flags the tank, its Ork escorts and several other real
+			-- protectors noTab. Native registration binds the child to this caster.
+			local enemy = Survive.data.enemyNPC
+			local alliedProtector = string.match(unitName, " Protector$") ~= nil and
+				(enemy == nil or Player_GetTeam(player) ~= Player_GetTeam(enemy))
+			if noTab and not alliedProtector and type(casterUnit.RegisterMinionNoTab) == "function" then
+				casterUnit:RegisterMinionNoTab(unit)
+			elseif type(casterUnit.RegisterMinion) == "function" then
+				casterUnit:RegisterMinion(unit)
+			end
+
+			local effLeash = leash or 35
+			if effLeash > 0 then
+				unit:Spawn(position, { { name = "Protector", friend = casterSGroup, distance = effLeash } })
+			else
+				unit:Spawn(position, {})
+			end
+
+			if LssRtIsSpawned(unit.sgroup) then
+				if type(unit.TeleportInAnimation) == "function" then
+					unit:TeleportInAnimation()
+				end
+				if type(Survive_SetAttributeKills) == "function" then
+					Survive_SetAttributeKills(casterEntity, unit.sgroup, true)
+				end
+				if not LssRtIsFsRuntime() and type(unit.EquipWargear) == "function" then
+					unit:EquipWargear({ "wargear\\wargear\\core\\race_tyranid\\accessories\\survive\\special\\minion_nimbus" })
+				end
+				if (simVariable ~= nil or _G.LssFsMissionRuntimeInstalled == true) and
+					type(Survive_RegisterMinionDeathEvent) == "function" then
+					Survive_RegisterMinionDeathEvent(casterSGroup, casterUnit, unit.sgroup, unit, simVariable)
+				end
+				local enemyNPC = Survive and Survive.data and Survive.data.enemyNPC or nil
+				if enemyNPC ~= nil and Player_GetID(player) == Player_GetID(enemyNPC) and
+					WaveManager and type(WaveManager.RegisterUnit) == "function" then
+					WaveManager:RegisterUnit(unit)
+				end
+			else
+				LssRtIncrementSimVar(casterUnit, simVariable, -1)
+			end
+		else
+			LssRtIncrementSimVar(casterUnit, simVariable, -1)
+		end
+	end, delay or 0)
+	return false
+end
+
+function Action_SpawnDreadnoughtForPlayer(caster, target, player)
+	local casterEntity = LssRtResolveEntity(caster)
+	if casterEntity == nil or target == nil or player == nil then return false end
+	local casterUnit, casterSGroup, unit, position = LssRtPrepareMinionUnit(
+		casterEntity, target, player, "Dreadnought Protector", nil, false)
+	if casterUnit == nil then return false end
+
+	local simVar = familyManager and familyManager.sim_variable and familyManager.sim_variable.dreadnought_alive or nil
+	LssRtIncrementSimVar(casterUnit, simVar, 1)
+	Rule_AddOneShot(function()
+		if LssRtIsSpawned(casterSGroup) then
+			if type(casterUnit.RegisterMinion) == "function" then
+				casterUnit:RegisterMinion(unit)
+			end
+			unit:Spawn(position)
+			if LssRtIsSpawned(unit.sgroup) then
+				if type(Survive_SetAttributeKills) == "function" then
+					Survive_SetAttributeKills(casterEntity, unit.sgroup, true)
+				end
+				if Survive.Behavior and type(Survive.Behavior.AddBehavior) == "function" then
+					Survive.Behavior.AddBehavior(unit, { name = "Protector", friend = casterSGroup, distance = 35 })
+				end
+				local sq = SGroup_GetRandomSpawnedSquad(unit.sgroup)
+				local dreadnought = (sq ~= nil and Squad_Count(sq) > 0) and Squad_EntityAt(sq, 0) or nil
+				if dreadnought ~= nil then
+					if LssRtIsFsRuntime() and type(EGroup_CreateIfNotFound) == "function" and type(EGroup_Add) == "function" then
+						EGroup_Add(EGroup_CreateIfNotFound("dread_nocrash"), dreadnought)
+					end
+					if simVar ~= nil and Survive.EventHandler and type(Survive.EventHandler.AddEntityKilledListener) == "function" then
+						Survive.EventHandler:AddEntityKilledListener(
+							function()
+								if LssRtIsSpawned(casterSGroup) then
+									LssRtIncrementSimVar(casterUnit, simVar, -1)
+								end
+							end,
+							{ entity = dreadnought }
+						)
+					end
+				else
+					LssRtIncrementSimVar(casterUnit, simVar, -1)
+				end
+				local enemyNPC = Survive and Survive.data and Survive.data.enemyNPC or nil
+				if enemyNPC ~= nil and Player_GetID(player) == Player_GetID(enemyNPC) and
+					WaveManager and type(WaveManager.RegisterUnit) == "function" then
+					WaveManager:RegisterUnit(unit)
+				end
+			else
+				LssRtIncrementSimVar(casterUnit, simVar, -1)
+			end
+		else
+			LssRtIncrementSimVar(casterUnit, simVar, -1)
+		end
+	end, 8)
+	return false
+end
+
+function Action_RandomOrkTeleport(caster, target)
+	local squad = LssRtResolveSquad(target or caster)
+	if squad == nil then return false end
+	local abId = LssRtSafeAbilityId("ability\\core\\race_ork\\survive\\scar_teleport")
+	if abId == nil then return false end
+	local okPos, position = pcall(Util_GetRandomPosition, squad, 20, 10)
+	if not okPos or position == nil then return false end
+	local sgroup = Util_CreateGroup("lss_ork_tp_" .. tostring(Squad_GetGameID(squad)) .. "_" .. tostring(World_GetRand(1, 10000)), squad)
+	if type(Util_SetAnimatorAction) == "function" then
+		pcall(Util_SetAnimatorAction, sgroup, "Abilities\\Ork\\teleport_leave")
+	end
+	Cmd_SquadAbilityPos(sgroup, abId, position, true)
+	Rule_AddOneShot(function()
+		if LssRtIsSpawned(sgroup) and type(Util_SetAnimatorAction) == "function" then
+			pcall(Util_SetAnimatorAction, sgroup, "Abilities\\Ork\\teleport_arrive")
+		end
+	end, 0.3)
+	Rule_AddOneShot(function()
+		if type(Util_GroupDelete) == "function" then
+			pcall(Util_GroupDelete, sgroup)
+		end
+	end, 0.4)
+	return false
+end
+
+function Action_TeleportEntitySquadToCaster(caster, target)
+	if caster == nil or target == nil then return false end
+	if scartype(caster) == ST_ENTITY and LssRtSafeEntityId(caster) == nil then
+		return false
+	end
+	local squad = LssRtResolveSquad(target)
+	if squad == nil then return false end
+	local okPos, pos = pcall(Util_GetPosition, caster)
+	if okPos and pos ~= nil then
+		Squad_Teleport(squad, pos)
+	end
+	return false
+end
+
+if Survive and type(Survive.Behavior) == "table" and type(Survive.Behavior.Protector) == "table" then
+	Survive.Behavior.Protector["moving"] = function(self, params)
+		if params.friend ~= nil and LssRtIsSpawned(params.friend) then
+			local sgroup = LssRtGetTempProbeGroup("lss_protector_probe")
+			if sgroup ~= nil then
+				if type(SGroup_GetLastAttacker) == "function" then
+					SGroup_GetLastAttacker(params.friend, sgroup)
+					if LssRtIsSpawned(sgroup) then
+						Cmd_Attack(self.sgroup, sgroup)
+						return true
+					end
+				end
+				if type(SGroup_Clear) == "function" then
+					SGroup_Clear(sgroup)
+				end
+				local squad = SGroup_GetRandomSpawnedSquad(params.friend)
+				if squad ~= nil and type(Squad_GetAttackTargets) == "function" then
+					Squad_GetAttackTargets(squad, sgroup)
+					if LssRtIsSpawned(sgroup) then
+						Cmd_Attack(self.sgroup, sgroup)
+						return true
+					end
+				end
+			end
+			return false
+		elseif Survive.Targeting and type(Survive.Targeting.FindAlly) == "function" then
+			params.friend = Survive.Targeting.FindAlly(self, params) or self.sgroup
+		end
+	end
+end
+
+if Survive and type(Survive.Behavior) == "table" and type(Survive.Behavior.CaptureThenDestroy) == "table" then
+	local _stockCaptureIdle = Survive.Behavior.CaptureThenDestroy["idle"]
+	Survive.Behavior.CaptureThenDestroy["idle"] = function(self, params)
+		if ScoreBoard and ScoreBoard.controlMuliplier and ScoreBoard.controlMuliplier.multiplier > 1 and
+			type(ScoreBoard.controlMultiplierPoints) == "table" then
+			local playerTeam = Player_GetTeam(World_GetPlayerAt(1))
+			local hasCapturable = false
+			for _, v in pairs(ScoreBoard.controlMultiplierPoints) do
+				local player = Util_GetPlayerOwner(v)
+				if player ~= nil and Player_GetTeam(player) == playerTeam then
+					hasCapturable = true
+					break
+				end
+			end
+			if not hasCapturable then
+				if Survive.Behavior.SearchAndDestroy and type(Survive.Behavior.SearchAndDestroy["idle"]) == "function" then
+					return Survive.Behavior.SearchAndDestroy["idle"](self, params)
+				end
+				return
+			end
+		end
+		if type(_stockCaptureIdle) == "function" then
+			return _stockCaptureIdle(self, params)
+		end
+	end
+end

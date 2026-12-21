@@ -1,0 +1,11 @@
+{
+  "schema": "lss-owned-english-tooltips-v1",
+  "entries": [
+    {"key":"local.start_tooltip","id":65001001,"text":"Start a match on the selected map."},
+    {"key":"companion.random_hero_tooltip","id":65001002,"text":"Random race and hero.\nA hero will be chosen when the battle begins."},
+    {"key":"companion.random_gear_tooltip","id":65001003,"text":"Random hero wargear.\nA random loadout will be chosen for the hero."},
+    {"key":"companion.empty_hero_tooltip","id":65001004,"text":"Empty race and hero.\nNo hero will enter the battle from this slot."},
+    {"key":"companion.empty_gear_tooltip","id":65001005,"text":"Empty wargear.\nNo hero will enter the battle from this slot."},
+    {"key":"companion.custom_hero_tooltip","id":65001006,"text":"Select race and hero."}
+  ]
+}

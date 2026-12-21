@@ -1,0 +1,323 @@
+local function ReadLoadoutBlueprint(value, root)
+	if type(value) ~= "string" then error("Invalid LSSFS loadout blueprint") end
+	local blueprint = string.gsub(string.lower(value), "/", "\\")
+	if string.sub(blueprint, 1, #root) ~= root or #blueprint <= #root then
+		error("Invalid LSSFS loadout blueprint")
+	end
+	return blueprint
+end
+
+local function ReadPaintChapter(chapter)
+	if chapter ~= nil and (type(chapter) ~= "string" or #chapter == 0 or #chapter > 255 or
+			string.find(chapter, "%z")) then
+		error("Invalid LSSFS paint chapter")
+	end
+	return chapter
+end
+
+local function ReadPaintPalette(palette)
+	if palette == nil then return nil end
+	if type(palette) ~= "table" or type(palette.pattern) ~= "number" or
+			palette.pattern < 0 or palette.pattern > 255 or palette.pattern % 1 ~= 0 then
+		error("Invalid LSSFS Army Painter pattern")
+	end
+	local paint = {pattern = tostring(palette.pattern)}
+	for _, key in ipairs({"primary", "secondary", "tint", "extra", "badge"}) do
+		local value = palette[key]
+		local limit = key == "badge" and 255 or 63
+		if type(value) ~= "string" or #value == 0 or #value > limit or string.find(value, "[%c%z]") then
+			error("Invalid LSSFS Army Painter " .. key)
+		end
+		paint[key] = value
+	end
+	return paint
+end
+
+local function ReadCompanionLoadout(loadout)
+	if type(loadout) ~= "table" or type(loadout.sbp) ~= "string" or
+			type(loadout.wargear) ~= "table" then
+		error("Invalid LSSFS companion loadout")
+	end
+	local squad = ReadLoadoutBlueprint(loadout.sbp, "sbps\\")
+	local wargear = {}
+	local count = #loadout.wargear
+	for cell, item in pairs(loadout.wargear) do
+		if type(cell) ~= "number" or cell % 1 ~= 0 or cell < 1 or cell > count or
+				type(item) ~= "string" then
+			error("Invalid LSSFS companion equipment cell")
+		end
+		wargear[cell] = ReadLoadoutBlueprint(item, "wargear\\")
+	end
+	for cell = 1, count do
+		if wargear[cell] == nil then error("Missing LSSFS companion equipment cell") end
+	end
+	return {sbp = squad, wargear = wargear, paintChapter = ReadPaintChapter(loadout.paintChapter),
+		paintPalette = ReadPaintPalette(loadout.paintPalette)}
+end
+
+local function ReadHostLoadout(loadout)
+	if type(loadout) ~= "table" or type(loadout.wargear) ~= "table" or
+			type(loadout.wargear.armor) ~= "string" or type(loadout.wargear.commander_accessory) ~= "string" then
+		error("Invalid LSSFS host loadout")
+	end
+	local wargear = {}
+	for key, item in pairs(loadout.wargear) do
+		if type(key) ~= "string" then error("Invalid LSSFS host equipment key") end
+		wargear[key] = item == "" and item or ReadLoadoutBlueprint(item, "wargear\\")
+	end
+	return {
+		sbp = ReadLoadoutBlueprint(loadout.sbp, "sbps\\"),
+		wargear = wargear,
+		paintChapter = ReadPaintChapter(loadout.paintChapter),
+		paintPalette = ReadPaintPalette(loadout.paintPalette)
+	}
+end
+
+local function ReadCompanionSlot(slot, playerId, isHuman)
+	if type(slot) ~= "table" or slot.playerId ~= playerId or
+			(slot.empty ~= nil and type(slot.empty) ~= "boolean") or
+			(slot.human ~= nil and type(slot.human) ~= "boolean") then
+		error("LSSFS companion slot does not match the world player")
+	end
+	if isHuman then
+		if not slot.human or slot.empty or slot.loadout ~= nil or slot.level ~= nil or slot.sbp ~= nil or slot.paintChapter ~= nil then
+			error("Invalid LSSFS human companion slot")
+		end
+		return {human = true}
+	end
+	if slot.human then
+		error("Invalid LSSFS non-human companion slot")
+	end
+	if slot.empty then
+		if slot.loadout ~= nil or slot.level ~= nil or slot.sbp ~= nil or slot.paintChapter ~= nil then
+			error("Invalid LSSFS empty companion slot")
+		end
+		return {empty = true}
+	end
+	if slot.loadout ~= nil then
+		if slot.level ~= nil or slot.sbp ~= nil or slot.paintChapter ~= nil then
+			error("Invalid LSSFS custom companion slot")
+		end
+		return {loadout = ReadCompanionLoadout(slot.loadout)}
+	end
+	local level = slot.level
+	if type(level) ~= "number" or level % 1 ~= 0 or level < 1 or level > LssFsMaximumLevel then
+		error("Invalid LSSFS random companion level")
+	end
+	return {
+		level = level,
+		sbp = ReadLoadoutBlueprint(slot.sbp, "sbps\\"),
+		randomLoadout = slot.wargear and ReadCompanionLoadout({sbp = slot.sbp, wargear = slot.wargear}),
+		paintChapter = ReadPaintChapter(slot.paintChapter)
+	}
+end
+
+local function IsWorldPlayerId(id)
+	return type(id) == "number" and id >= 1 and id <= 4294967295 and id % 1 == 0
+end
+
+local function ReadLocalWorldParty(partySize, playerCount)
+	local localPlayer = Game_GetLocalPlayer()
+	local localId = localPlayer and Player_GetID(localPlayer)
+	if not IsWorldPlayerId(localId) or partySize ~= 3 or playerCount < partySize then
+		error("LSSFS companion plan requires the local party and all world slots")
+	end
+	local players = {}
+	local playerIds = {}
+	local humanSlots = {}
+	local seen = {}
+	local localFound = false
+	for index = 1, playerCount do
+		local player = World_GetPlayerAt(index)
+		local playerId = player and Player_GetID(player)
+		if not IsWorldPlayerId(playerId) or seen[playerId] then
+			error("LSSFS companion plan requires distinct world players")
+		end
+		seen[playerId] = true
+		players[index] = player
+		playerIds[index] = playerId
+		local human = Misc_IsHumanPlayer(player)
+		if index == 1 then
+			-- Native host occupies world slot 1.
+			if human ~= true then
+				error("LSSFS companion plan requires a human host in the first world slot")
+			end
+			humanSlots[index] = true
+			if playerId == localId then localFound = true end
+		elseif index <= partySize then
+			if type(human) ~= "boolean" then
+				error("Invalid LSSFS world slot human flag")
+			end
+			humanSlots[index] = human
+			if playerId == localId then
+				if not human then
+					error("LSSFS local player must be human")
+				end
+				localFound = true
+			end
+		elseif human ~= false then
+			error("LSSFS companion plan forbids human players after the party")
+		end
+	end
+	if not localFound then
+		error("LSSFS companion plan requires the local human in the party")
+	end
+	return players, playerIds, humanSlots
+end
+
+local pendingEnd, stockEnd
+function Player:TakeLocalCompanionParty(partySize, playerCount)
+	Survive.data.lssFsPlayerPaints = nil
+	if pendingEnd and Game_EndSP == pendingEnd then Game_EndSP = stockEnd end
+	pendingEnd, stockEnd = nil, nil
+	local take = LssFsTakeLocalCompanionPlan
+	if type(take) ~= "function" then return nil end
+	local plan = take()
+	if plan == nil then return nil end
+
+	local players, playerIds, humanSlots = ReadLocalWorldParty(partySize, playerCount)
+	local deferred = plan == true
+	if deferred then plan = take(playerIds[1], playerIds[2], playerIds[3]) end
+	if type(plan) ~= "table" or type(plan.slots) ~= "table" or
+			plan.hostId ~= playerIds[1] or plan.slots[1] ~= nil then
+		error("LSSFS companion plan does not match the party host")
+	end
+	for index in pairs(plan.slots) do
+		if type(index) ~= "number" or index % 1 ~= 0 or index < 2 or index > partySize then
+			error("LSSFS companion plan contains a slot outside the party")
+		end
+	end
+	if plan.humanLoadouts ~= nil and type(plan.humanLoadouts) ~= "table" then
+		error("Invalid LSSFS human loadouts table")
+	end
+
+	local companions = {}
+	for index = 2, partySize do
+		companions[index] = ReadCompanionSlot(plan.slots[index], playerIds[index], humanSlots[index])
+	end
+	local humanLoadouts = {}
+	for index = 1, partySize do
+		if humanSlots[index] then
+			local raw = (type(plan.humanLoadouts) == "table" and plan.humanLoadouts[index]) or
+					(index == 1 and plan.hostLoadout or nil)
+			if raw ~= nil then
+				humanLoadouts[index] = ReadHostLoadout(raw)
+			elseif index == 1 and deferred then
+				error("Invalid LSSFS host loadout")
+			end
+		elseif type(plan.humanLoadouts) == "table" and plan.humanLoadouts[index] ~= nil then
+			error("Unexpected LSSFS human loadout on non-human slot")
+		end
+	end
+	if deferred then LssFsTakeLocalCompanionPlan = nil end
+	if type(plan.captureResults) == "function" and type(Game_EndSP) == "function" then
+		local finish, capture = Game_EndSP, plan.captureResults
+		stockEnd = finish
+		local function endMission(...)
+			if pendingEnd == endMission then
+				if Game_EndSP == endMission then Game_EndSP = finish end
+				pendingEnd, stockEnd = nil, nil
+				pcall(capture)
+			end
+			return finish(...)
+		end
+		pendingEnd, Game_EndSP = endMission, endMission
+	end
+	return {
+		players = players,
+		companions = companions,
+		hostLoadout = humanLoadouts[1],
+		humanLoadouts = humanLoadouts,
+	}
+end
+
+local function RandomCompanionLoadout(hero, level)
+	local squad = string.gsub(hero.sbp, "/", "\\")
+	local catalogue = LssFsRandomWargear[squad]
+	if not catalogue then error("Unknown LSSFS random squad") end
+	local wargear = catalogue.starter
+	if type(hero.wargear) == "table" and #hero.wargear > 0 then
+		local allowed = true
+		for _, item in ipairs(hero.wargear) do
+			local unlock = catalogue.unlock[string.gsub(item, "/", "\\")]
+			if not unlock or unlock > level then
+				allowed = false
+				break
+			end
+		end
+		if allowed then wargear = hero.wargear end
+	end
+	return ReadCompanionLoadout({sbp = squad, wargear = wargear})
+end
+
+local function LocalCompanionHero(player, isHuman, companion, hero)
+	if isHuman ~= false or not companion then return hero, false end
+	local loadout = companion.loadout or companion.randomLoadout or RandomCompanionLoadout(hero, companion.level)
+	if companion.sbp and loadout.sbp ~= companion.sbp then error("LSSFS random companion changed after Start") end
+	-- Share Final Stand's Protector, ability use and revival behavior.
+	hero = Clone(hero)
+	hero.sbp = loadout.sbp
+	if companion.loadout then hero.name = Misc_GetPlayerName(player) end
+	hero.wargear = loadout.wargear
+	return hero, true, loadout.paintPalette or loadout.paintChapter or companion.paintChapter
+end
+
+local function HasBondedCopilot(wargear, positional)
+	if not wargear then return false end
+	local items = positional and wargear or {wargear.commander_accessory}
+	for _, item in ipairs(items) do
+		if string.find(item, "summon_copilot", 1, true) then return true end
+	end
+	return false
+end
+
+function Player:PaintBondedSupporter(unit, summoner)
+	local paints = Survive.data.lssFsPlayerPaints
+	local paint = paints and paints[Player_GetID(summoner)]
+	if not paint then return end
+	-- These squads share an allied NPC owner. Apply the summoner's paint to the squad only.
+	unit:AddSpawnAction({action = function(supporter)
+		for i = 1, Util_CountGroup(supporter.sgroup) do
+			local squad = SGroup_GetSpawnedSquadAt(supporter.sgroup, i)
+			if type(paint) == "table" then
+				Squad_SetTeamColourByName(squad, paint.primary, paint.secondary, paint.tint, paint.extra, paint.badge, paint.pattern)
+			else
+				Squad_SetTeamColourByChapter(squad, paint)
+			end
+		end
+	end})
+end
+
+local function RecordLocalPlayerPaintChapter(player, paint)
+	if player == nil or (type(paint) ~= "table" and (type(paint) ~= "string" or paint == "")) then return end
+	local ok, pid = pcall(Player_GetID, player)
+	if not ok or not IsWorldPlayerId(pid) then return end
+	Survive.data.lssFsPlayerPaints = Survive.data.lssFsPlayerPaints or {}
+	Survive.data.lssFsPlayerPaints[pid] = paint
+	if type(paint) == "table" then
+		if type(Player_SetTeamColourByName) == "function" then
+			pcall(Player_SetTeamColourByName, player, paint.primary, paint.secondary, paint.tint, paint.extra, paint.badge, paint.pattern)
+		end
+	elseif type(Player_SetTeamColourByChapter) == "function" then
+		pcall(Player_SetTeamColourByChapter, player, paint)
+	end
+	if not _G.LssFsPlayerTeamColourBridgeInstalled and type(Player_GetTeamColourName) == "function" then
+		_G.LssFsPlayerTeamColourBridgeInstalled = true
+		local stockGetColour = Player_GetTeamColourName
+		Player_GetTeamColourName = function(targetPlayer)
+			if targetPlayer ~= nil then
+				local idOk, targetId = pcall(Player_GetID, targetPlayer)
+				local paints = Survive.data.lssFsPlayerPaints
+				local saved = idOk and paints and paints[targetId]
+				if type(saved) == "table" then
+					-- Stock protector and doppelganger scripts normalize and may change their own copy.
+					return {primaryColourName = saved.primary, secondaryColourName = saved.secondary,
+						tintColourName = saved.tint, extraColourName = saved.extra,
+						badgeColourPath = saved.badge, patternColourName = saved.pattern}
+				end
+				if saved then return saved end
+			end
+			return stockGetColour(targetPlayer)
+		end
+	end
+end

@@ -1,0 +1,13 @@
+#ifndef LSS_RUNTIME_BUILD_IDENTITY_H
+#define LSS_RUNTIME_BUILD_IDENTITY_H
+
+// Generated from the verified runtime built alongside this bootstrap.
+namespace lss {
+namespace bootstrap {
+static const unsigned kRuntimeIdentityComplete = 1u;
+static const char kRuntimeImageSha256[] = "@LSS_RUNTIME_IDENTITY_SHA256@";
+static const unsigned kRuntimeImageSize = @LSS_RUNTIME_IDENTITY_SIZE@u;
+} // namespace bootstrap
+} // namespace lss
+
+#endif

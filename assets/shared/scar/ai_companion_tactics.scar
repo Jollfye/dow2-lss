@@ -1,0 +1,3138 @@
+if _G.LssAiCompanionTacticsInstalled then return end
+_G.LssAiCompanionTacticsInstalled = true
+
+local function LssAiIsSpawned(sgroup)
+	return sgroup ~= nil and SGroup_CountSpawned(sgroup) > 0
+end
+
+local function LssAiSafeAbilityId(blueprint)
+	if type(blueprint) ~= "string" or blueprint == "" then return blueprint end
+	local ok, id = pcall(Util_GetAbilityID, blueprint)
+	if ok and id ~= nil then return id end
+	return nil
+end
+
+local function LssAiSafePos(obj)
+	if obj == nil then return nil end
+	local ok, pos = pcall(Util_GetPosition, obj)
+	if ok and pos ~= nil then return pos end
+	return nil
+end
+
+local function LssAiSafeSquadId(squad)
+	if squad == nil then return nil end
+	if type(Squad_GetGameID) ~= "function" then return squad end
+	local ok, gid = pcall(Squad_GetGameID, squad)
+	if not ok or gid == nil then return nil end
+	if type(Squad_IsValid) == "function" then
+		local okV, valid = pcall(Squad_IsValid, gid)
+		if not okV or not valid then return nil end
+	end
+	return gid
+end
+
+local function LssAiSafeEntityId(entity)
+	if entity == nil then return nil end
+	if type(Entity_GetGameID) ~= "function" then return entity end
+	local ok, eid = pcall(Entity_GetGameID, entity)
+	if not ok or eid == nil then return nil end
+	if type(Entity_IsValid) == "function" then
+		local okV, valid = pcall(Entity_IsValid, eid)
+		if not okV or not valid then return nil end
+	end
+	return eid
+end
+
+local function LssAiIsUnitDeadOrKo(unit)
+	if type(unit) ~= "table" or not LssAiIsSpawned(unit.sgroup) then return true end
+	if type(unit.IsKO) == "function" and unit:IsKO() then return true end
+	local sq = SGroup_GetSpawnedSquadAt(unit.sgroup, 1)
+	if sq == nil or (type(Squad_IsAnyConscious) == "function" and not Squad_IsAnyConscious(sq)) then
+		return true
+	end
+	return false
+end
+
+local function LssAiUnitRole(unit)
+	if type(unit) ~= "table" then return nil end
+	local data = unit.data
+	if (unit.doppelganger or unit.summonedDoppelganger) and type(data) == "table" and type(data.name) == "string" and
+		(string.find(data.name, "Protector", 1, true) or string.find(data.name, "Turret", 1, true) or
+		string.find(data.name, "Drone", 1, true)) then return nil end
+	if unit.doppelganger == true then
+		return "wave_clone"
+	end
+	if unit.summonedDoppelganger == true then
+		return "doppelganger"
+	end
+	if unit.lssNotCompanion or unit.owner ~= nil or unit.player == nil or Misc_IsHumanPlayer(unit.player) then
+		return nil
+	end
+	if unit._lssRole ~= nil then
+		return unit._lssRole or nil
+	end
+	if unit.lssIsCompanion == true then
+		unit._lssRole = "companion"
+		return "companion"
+	end
+	if Survive and type(Survive.players) == "table" then
+		for _, p in pairs(Survive.players) do
+			if type(p) == "table" and p.hero == unit then
+				unit._lssRole = "companion"
+				return "companion"
+			end
+		end
+	end
+	if type(data) == "table" and type(data.name) == "string" and
+		(string.match(data.name, " Ally Supporter$") or string.match(data.name, " Ally Bonded$")) then
+		unit._lssRole = "companion"
+		return "companion"
+	end
+	return nil
+end
+
+local function LssAiIsManagedUnit(unit)
+	return LssAiUnitRole(unit) ~= nil
+end
+
+local groupTeleportId, holofieldId, fieldTriageId
+local eldarTeleportMeta = {}
+local retreatMobilitySpec = {}
+local gapClosers = {}
+local heavyFriendlyFireAoE = {}
+local heavyFriendlyFireResolved = {}
+local heavyFriendlyFireSpecs = {
+	{ "ability\\core\\race_marine\\orbital_bombardment", 10 },
+	{ "ability\\core\\race_marine\\survive\\techmarine\\orbital_bombardment_no_range", 10 },
+	{ "ability\\core\\race_ork\\rokks", 9 },
+	{ "ability\\core\\race_eldar\\eldritch_storm", 9 },
+	{ "ability\\core\\race_eldar\\new\\farseer\\eldritch_storm", 9 },
+}
+local orkKaboomBlueprints = {
+	["ebps\\projectiles\\race_ork\\ork_big_kaboom"] = true,
+	["ebps\\projectiles\\race_ork\\survive\\ork_big_kaboom"] = true,
+}
+
+local function LssAiNormalizePath(path)
+	if type(path) ~= "string" then return "" end
+	return string.lower((string.gsub(path, "/", "\\")))
+end
+
+local function LssAiHeavyAoERadius(abilityId)
+	if abilityId == nil then return nil end
+	local radius = heavyFriendlyFireAoE[abilityId]
+	if radius ~= nil then return radius end
+	for i, spec in ipairs(heavyFriendlyFireSpecs) do
+		if not heavyFriendlyFireResolved[i] then
+			heavyFriendlyFireResolved[i] = true
+			local id = LssAiSafeAbilityId(spec[1])
+			if id ~= nil then
+				heavyFriendlyFireAoE[id] = spec[2]
+				if id == abilityId then return spec[2] end
+			end
+		end
+	end
+	return nil
+end
+
+local function LssAiPatchWargearTable()
+	if not (Survive and type(Survive.data) == "table" and type(Survive.data.wargear) == "table") then
+		return false
+	end
+	if Survive.data.lssWargearPatched then return true end
+	Survive.data.lssWargearPatched = true
+	groupTeleportId = LssAiSafeAbilityId("ability\\core\\race_eldar\\group_teleport")
+	holofieldId = LssAiSafeAbilityId("ability\\core\\race_eldar\\holofield")
+	fieldTriageId = LssAiSafeAbilityId("ability\\core\\race_marine\\heal_short_range")
+	for _, spec in ipairs({
+		{ "ability\\core\\race_eldar\\group_teleport", true, 2.2 },
+		{ "ability\\core\\race_eldar\\new\\general\\group_teleport", false, 2.2 },
+		{ "ability\\core\\race_eldar\\new\\farseer\\teleport_farseer", true, 2.2 },
+		{ "ability\\core\\race_eldar\\new\\spiritseer\\teleport_spiritseer", false, 2.2 },
+		{ "ability\\core\\race_eldar\\new\\warlock\\teleport_warlock", false, 0.9 },
+	}) do
+		local id = LssAiSafeAbilityId(spec[1])
+		if id ~= nil then
+			eldarTeleportMeta[id] = { isGroup = spec[2], castLock = spec[3] }
+		end
+	end
+	for _, spec in ipairs({
+		{ "race_ork\\teleport", 48, 8, true },
+		{ "race_ork\\survive\\mad_teleport", 22, 8, true },
+		{ "race_ork\\stormboy_jump", 48, 8, true },
+		{ "race_ork\\survive\\ork_stormboy_jump_target_improved", 72, 20, true },
+		{ "race_finalstand_warboss\\survive\\warboss_leap", 29, 8, false },
+		{ "race_chaos\\teleport", 41, 8, true },
+		{ "race_chaos\\survive\\raptors\\jump_player", 39, 8, true },
+		{ "race_marine\\jump", 48, 8, true },
+		{ "race_marine\\jump_upgraded", 38, 8, true },
+		{ "race_marine\\survive\\teleport", 19, 6, true },
+		{ "race_marine\\survive\\teleport_mk3", 24, 8, true },
+		{ "race_marine\\survive\\teleport_mk3_upgrade", 34, 8, true },
+		{ "race_marine\\survive\\teleport_mk3_upgraded", 34, 8, true },
+		{ "race_tau\\survive\\jump", 48, 10, true },
+		{ "race_tau\\survive\\jump_cheap", 48, 10, true },
+		{ "race_tau\\survive\\jump_light", 62, 10, true },
+		{ "race_tau\\survive\\jump_heavy", 38, 10, true },
+		{ "race_necron\\survive\\nec_phase_shifter", 48, 10, false },
+	}) do
+		local id = LssAiSafeAbilityId("ability\\core\\" .. spec[1])
+		if id ~= nil then
+			retreatMobilitySpec[id] = { max = spec[2], min = spec[3], rescueOk = spec[4] }
+		end
+	end
+	for _, path in ipairs({
+		"race_marine\\jump", "race_marine\\jump_upgraded", "race_marine\\charge",
+		"race_marine\\survive\\teleport", "race_marine\\survive\\teleport_mk3",
+		"race_marine\\survive\\teleport_mk3_upgrade", "race_marine\\survive\\teleport_mk3_upgraded",
+		"race_tau\\survive\\jump", "race_tau\\survive\\jump_cheap",
+		"race_tau\\survive\\jump_light", "race_tau\\survive\\jump_heavy",
+		"race_ork\\teleport", "race_ork\\survive\\mad_teleport",
+		"race_ork\\stormboy_jump", "race_ork\\survive\\ork_stormboy_jump_target_improved",
+		"race_chaos\\teleport", "race_chaos\\survive\\raptors\\jump_player",
+		"race_finalstand_warboss\\survive\\warboss_leap", "race_finalstand_warboss\\survive\\warboss_charge",
+		"race_finalstand_warboss\\survive\\warboss_charge_angrier",
+	}) do
+		local id = LssAiSafeAbilityId("ability\\core\\" .. path)
+		if id ~= nil then gapClosers[id] = true end
+	end
+	for i, spec in ipairs(heavyFriendlyFireSpecs) do
+		local id = LssAiSafeAbilityId(spec[1])
+		if id ~= nil then
+			heavyFriendlyFireAoE[id] = spec[2]
+			heavyFriendlyFireResolved[i] = true
+		end
+	end
+
+	local wargear = Survive.data.wargear
+	local goodSmash = "wargear\\wargear\\core\\race_tyranid\\accessories\\survive\\stun_smash"
+	for k in pairs(wargear) do
+		if type(k) == "string" and k ~= goodSmash and
+			string.find(k, "tyranid", 1, true) and string.find(k, "stun_smash", 1, true) then
+			wargear[k] = nil
+		end
+	end
+
+	local replaced = {}
+	local function W(itemPath, mode, blueprint, range, recharge, opts)
+		local abilityId = LssAiSafeAbilityId(blueprint)
+		if abilityId == nil then return end
+
+		local entry = wargear[itemPath]
+		if type(entry) ~= "table" then
+			entry = {}
+			wargear[itemPath] = entry
+		end
+		if opts and opts.replace and not replaced[itemPath] then
+			entry.abilities = {}
+			replaced[itemPath] = true
+		end
+		entry.abilities = entry.abilities or {}
+		for _, existing in pairs(entry.abilities) do
+			if type(existing) == "table" and existing.blueprint == abilityId then
+				return
+			end
+		end
+
+		local rng = range or 25
+		local rec = recharge or 10
+		local recMax = rec + 8
+		local hpMax = opts and opts.hpMax or nil
+		local hpMin = opts and opts.hpMin or nil
+		local isDef = (opts and opts.defensive == true) or false
+
+		local ab = {
+			name = blueprint,
+			blueprint = abilityId,
+			lssDefensive = isDef or nil,
+			lssHealthMax = (mode ~= "ally_heal" and hpMax) or nil,
+			lssAllyHealthMax = (opts and opts.allyHpMax) or (mode == "ally_heal" and hpMax) or nil,
+			lssMinHealth = hpMin,
+			lssSimVarMin = opts and opts.simVarMin or nil,
+			lssSimVarMax = opts and opts.simVarMax or nil,
+			lssSimVarEq = opts and opts.simVarEq or nil,
+			lssSimVarNeq = opts and opts.simVarNeq or nil,
+			lssRequireAnyWargear = opts and opts.requireAnyWargear or nil,
+			lssForbidAnyWargear = opts and opts.forbidAnyWargear or nil,
+			lssToggleOffHp = opts and opts.toggleOffHp or nil,
+			lssRequireDoppelgangerMinion = (opts and opts.requireDoppelgangerMinion == true) or nil,
+			lssOncePerMatchKey = opts and opts.oncePerMatchKey or nil,
+			lssRequireAfterKey = opts and opts.requireAfterKey or nil,
+			lssAlternateKey = opts and opts.alternateKey or nil,
+			lssAlternatePhase = opts and opts.alternatePhase or nil,
+			lssRequireAwakened = opts and opts.requireAwakened or nil,
+			lssMinEnemiesNear = opts and opts.minEnemiesNear or nil,
+			lssEnemiesNearRadius = opts and opts.enemiesNearRadius or nil,
+			lssCloseContactRadius = opts and opts.closeContactRadius or nil,
+			lssMaxPlantedBombs = opts and opts.maxPlantedBombs or nil,
+			lssBombMinSpacing = opts and opts.bombMinSpacing or nil,
+			lssBombMaxEnemyDist = opts and opts.bombMaxEnemyDist or nil,
+		}
+
+		if mode == "toggle" then
+			ab.abilityBehavior = "toggle"
+			ab.id = "lss_toggle_" .. blueprint
+			ab.requirements = {
+				{ name = "RechargeTime", min = rec, max = recMax },
+			}
+			if hpMax ~= nil then
+				table.insert(ab.requirements, { name = "HealthLessThan", percent = hpMax })
+			end
+			entry.behaviors = entry.behaviors or {}
+			local hasToggleBeh = false
+			for _, b in pairs(entry.behaviors) do
+				if type(b) == "table" and b.name == "ToggleAbilities" then
+					hasToggleBeh = true
+					break
+				end
+			end
+			if not hasToggleBeh then
+				table.insert(entry.behaviors, { name = "ToggleAbilities", abilityBehavior = "toggle" })
+			end
+		elseif mode == "guard_stance" then
+			ab.abilityBehavior = "lssGuardStance"
+			ab.requirements = { { name = "RechargeTime", min = rec, max = rec } }
+		elseif mode == "retreat" then
+			ab.abilityBehavior = "lssRetreat"
+			ab.lssDefensive = true
+			ab.target = { name = "LssRetreatPosition" }
+			ab.requirements = { { name = "RechargeTime", min = rec, max = rec, initialUse = true } }
+		elseif mode == "eldar_teleport" then
+			ab.abilityBehavior = "nonCombat"
+			ab.lssDefensive = true
+			ab.target = { name = "LssTeleportPosition" }
+			ab.requirements = { { name = "RechargeTime", min = rec, max = rec, initialUse = true } }
+		elseif mode == "revive" then
+			ab.lssDefensive = true
+			ab.target = { name = "FindAlly", distance = rng, which = "Unconscious" }
+			ab.requirements = {
+				{ name = "RechargeTime", min = rec, max = recMax + 2 },
+				{ name = "Chance", percent = 1.0 },
+			}
+		elseif mode == "self_heal" then
+			ab.lssDefensive = true
+			ab.lssHealthMax = hpMax or 0.72
+			ab.requirements = {
+				{ name = "RechargeTime", min = rec, max = recMax },
+				{ name = "HealthLessThan", percent = hpMax or 0.72 },
+			}
+		elseif mode == "ally_heal" then
+			ab.lssDefensive = true
+			ab.lssAllyHealthMax = hpMax or 0.72
+			if opts and type(opts.target) == "table" then
+				ab.target = opts.target
+			elseif opts and type(opts.excludeTypes) == "table" then
+				ab.target = {
+					name = "FindAllyExcluding",
+					distance = rng,
+					which = "MostDamaged",
+					maxHealth = hpMax or 0.78,
+					excludeTypes = opts.excludeTypes,
+					excludeSelf = opts.excludeSelf,
+				}
+			else
+				ab.target = { name = "FindAlly", distance = rng, which = "MostDamaged" }
+			end
+			ab.requirements = {
+				{ name = "RechargeTime", min = rec, max = recMax },
+				{ name = "Chance", percent = 0.90 },
+			}
+		elseif mode == "ally" then
+			if opts and type(opts.target) == "table" then
+				ab.target = opts.target
+			elseif opts and (type(opts.excludeTypes) == "table" or opts.excludeSelf) then
+				ab.target = {
+					name = "FindAllyExcluding",
+					distance = rng,
+					excludeTypes = opts.excludeTypes,
+					excludeSelf = opts.excludeSelf,
+				}
+			else
+				ab.target = { name = "FindAlly", distance = rng }
+			end
+			ab.requirements = {
+				{ name = "RechargeTime", min = rec, max = recMax },
+				{ name = "IsNearEnemy", distance = 35 },
+				{ name = "Chance", percent = 0.80 },
+			}
+		elseif mode == "self" then
+			ab.requirements = {
+				{ name = "RechargeTime", min = rec, max = recMax },
+			}
+			if hpMax ~= nil then
+				table.insert(ab.requirements, { name = "HealthLessThan", percent = hpMax })
+				if opts and opts.nearEnemy ~= nil then
+					table.insert(ab.requirements, { name = "IsNearEnemy", distance = opts.nearEnemy })
+				end
+			else
+				table.insert(ab.requirements, { name = "IsNearEnemy", distance = 35 })
+				table.insert(ab.requirements, { name = "Chance", percent = 0.80 })
+			end
+		elseif mode == "self_aoe" then
+			ab.requirements = {
+				{ name = "RechargeTime", min = rec, max = recMax },
+				{ name = "IsNearEnemy", distance = rng },
+				{ name = "Chance", percent = 0.85 },
+			}
+		elseif mode == "doppelganger" then
+			ab.target = { name = "GetDoppelgangerTarget", distance = rng, advanced = (opts and opts.advanced == true) or false }
+			ab.requirements = {
+				{ name = "RechargeTime", min = rec, max = recMax + 2 },
+				{ name = "Chance", percent = 0.85 },
+				{ name = "MinionHealthLessThan", percent = 0.40, minionName = "Doppelganger" },
+			}
+		elseif mode == "spawn" then
+			ab.target = (opts and type(opts.target) == "table") and opts.target or { name = "SelfRandomOffset", distance = 5, minimum = 2 }
+			ab.requirements = {
+				{ name = "RechargeTime", min = rec, max = recMax + 2 },
+				{ name = "IsNearEnemy", distance = 45 },
+				{ name = "Chance", percent = 0.85 },
+			}
+		else
+			if opts and type(opts.target) == "table" then
+				ab.target = opts.target
+			elseif opts and (type(opts.excludeTypes) == "table" or type(opts.requireTypes) == "table") then
+				ab.target = {
+					name = "FindEnemyExcluding",
+					distance = rng,
+					minimum = (opts and opts.min) or 0,
+					excludeTypes = opts.excludeTypes,
+					requireTypes = opts.requireTypes,
+				}
+			else
+				ab.target = {
+					name = "FindEnemy",
+					distance = rng,
+					minimum = (opts and opts.min) or 0,
+					filterOutEntityType = opts and opts.filterOut or nil,
+				}
+			end
+			ab.requirements = {
+				{ name = "RechargeTime", min = rec, max = recMax },
+				{ name = "Chance", percent = 0.80 },
+			}
+		end
+
+		table.insert(entry.abilities, ab)
+	end
+
+	-- Both games mount these ability blueprints, but only Final Stand grants
+	-- them with this equipment or replaces its stock drone and mine powers.
+	local function FinalStandWargear(...)
+		if _G.LssFsMissionOverlayInstalled then W(...) end
+	end
+	if not _G.LssFsMissionOverlayInstalled then
+		-- RegisterMinion indexes these drones by their stock unit names.
+		-- Summoning another replaces the living drone in that slot.
+		local droneNames = { gun = "Heavy Gun Drone", shield = "Shield Drone", marker = "Marker Drone" }
+		for kind, name in pairs(droneNames) do
+			local item = wargear["wargear\\wargear\\core\\race_tau\\accessories\\survive\\cmd_drone_" .. kind]
+			for _, ability in ipairs(item and item.abilities or {}) do
+				local health = { name = "MinionHealthLessThan", minionName = name, percent = 0.4 }
+				for _, req in ipairs(ability.requirements or {}) do
+					if req.name == "MinionHealthLessThan" then
+						req.minionName = name
+						health = nil
+						break
+					end
+				end
+				if health then
+					ability.requirements = ability.requirements or {}
+					table.insert(ability.requirements, 1, health)
+				end
+			end
+		end
+	end
+	local retreatItem = _G.LssFsMissionOverlayInstalled and "specops" or "commander_item_retinue_stormtrooper"
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\" .. retreatItem, "retreat",
+		"ability\\core\\race_imperial_guard\\survive\\retreat_to_location", 100, 7)
+
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\comm\\mark_of_khorne", "self", "ability\\core\\race_chaos\\orb_undying", 10, 60, { defensive=true, hpMax=0.55 })
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\nurgle_discharge", "self", "ability\\core\\race_chaos\\survive\\consume_narcissist", 25, 12, { hpMax=0.72 })
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\nurgle_flies", "enemy", "ability\\core\\race_chaos\\survive\\nurgle\\grotesque_compulsion_cast", 39, 60, nil)
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\slaanesh_divine_music", "self_aoe", "ability\\core\\race_chaos\\survive\\slaanesh_pop", 15, 20, nil)
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\slaanesh_feel_my_pain", "enemy", "ability\\core\\race_chaos\\survive\\slaanesh\\lash_of_submission", 10, 10, { excludeTypes={ "hero", "superheavy" }, simVarMax={ nec_siphon_heal_active=0 } })
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\tzeentch_greater_sorcery", "enemy", "ability\\core\\race_chaos\\survive\\tzeentch\\warpfire_nofavour", 35, 25, { min=10, forbidAnyWargear={ "mark_of_tzeentch" } })
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\tzeentch_greater_sorcery", "enemy", "ability\\core\\race_chaos\\survive\\tzeentch\\warpfire", 35, 25, { min=10, requireAnyWargear={ "mark_of_tzeentch" } })
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\tzeentch_master_sorcery", "enemy", "ability\\core\\race_chaos\\survive\\life_drain_hero", 30, 16, { hpMax=0.72, excludeTypes={ "vehicle", "superheavy" } })
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\undiv_doom_bolts", "enemy", "ability\\core\\race_chaos\\doombolts", 45, 35, nil)
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\undiv_summon_doppelganger", "doppelganger", "ability\\core\\race_chaos\\survive\\summon_doppelganger_advanced_workaround", 20, 50, { advanced=true, simVarMin={ ls_csm_tzeentch_stack=3 } })
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\undiv_summon_doppelganger", "doppelganger", "ability\\core\\race_chaos\\survive\\summon_doppelganger_slaanesh", 20, 35, { advanced=false, simVarMin={ ls_csm_slaanesh_stack=3 } })
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\undiv_summon_doppelganger", "doppelganger", "ability\\core\\race_chaos\\survive\\summon_doppelganger_khorne", 20, 60, { advanced=false, simVarMin={ ls_csm_khorne_stack=3 } })
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\undiv_summon_doppelganger", "doppelganger", "ability\\core\\race_chaos\\survive\\summon_doppelganger", 20, 35, { advanced=false, simVarMax={ ls_csm_tzeentch_stack=2, ls_csm_slaanesh_stack=2, ls_csm_khorne_stack=2 } })
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\undiv_summon_doppelganger", "self", "ability\\core\\race_chaos\\survive\\consume_doppelganger", 25, 15, { hpMax=0.65, simVarMin={ ls_csm_nurgle_stack=3 }, requireDoppelgangerMinion=true })
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\chaos_fissures", "enemy", "ability\\core\\race_chaos\\life_drain_hero", 30, 16, { hpMax=0.72, excludeTypes={ "vehicle", "superheavy" } })
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\chaos_fissures", "enemy", "ability\\core\\race_chaos\\survive\\chaos_fissures_scar", 30, 16, nil)
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\consume", "self", "ability\\core\\race_chaos\\survive\\consume_narcissist", 25, 12, { replace=true, hpMax=0.72, simVarMin={ narcissist=1 } })
+	W("wargear\\wargear\\core\\race_chaos\\accessories\\survive\\consume", "self", "ability\\core\\race_chaos\\survive\\consume_doppelganger", 25, 15, { hpMax=0.65, simVarMax={ narcissist=0 }, requireDoppelgangerMinion=true })
+	W("wargear\\wargear\\core\\race_chaos\\armor\\survive\\champ\\armor_khorne", "enemy", "ability\\core\\race_chaos\\survive\\sm_and_they_shall_know_fear", 25, 20, nil)
+	W("wargear\\wargear\\core\\race_chaos\\armor\\survive\\champ\\armor_slaanesh", "self_aoe", "ability\\core\\race_chaos\\survive\\slaanesh_sprint", 8, 14, nil)
+	W("wargear\\wargear\\core\\race_chaos\\armor\\survive\\champ\\armor_tzeench", "enemy", "ability\\core\\race_chaos\\teleport", 42, 7, { hpMin=0.50 })
+	W("wargear\\wargear\\core\\race_chaos\\armor\\survive\\champ\\armor_undivided_mobile", "enemy", "ability\\core\\race_chaos\\survive\\raptors\\jump_player", 40, 5, { min=2, hpMin=0.50 })
+	W("wargear\\wargear\\core\\race_chaos\\armor\\survive\\champ\\armor_undivided_doomblast", "self_aoe", "ability\\core\\race_chaos\\chaos_burst", 8, 5, nil)
+	W("wargear\\wargear\\core\\race_chaos\\armor\\survive\\champ\\armor_undivided_orbs", "ally", "ability\\core\\race_chaos\\orb_power", 10, 15, { forbidAnyWargear={ "mark_of_khorne" } })
+	W("wargear\\wargear\\core\\race_chaos\\armor\\survive\\champ\\armor_undivided_orbs", "ally", "ability\\core\\race_chaos\\orb_power_khorne", 10, 30, { requireAnyWargear={ "mark_of_khorne" } })
+	W("wargear\\wargear\\core\\race_chaos\\weapon_melee\\survive\\champ\\khorne_axe", "enemy", "ability\\core\\race_chaos\\survive\\khorne\\cleave", 8, 5, nil)
+	W("wargear\\wargear\\core\\race_chaos\\weapon_melee\\survive\\champ\\oracle_sword", "enemy", "ability\\core\\race_chaos\\survive\\tzeentch_bolt", 45, 10, nil)
+	W("wargear\\wargear\\core\\race_chaos\\weapon_melee\\survive\\champ\\oracle_sword", "enemy", "ability\\core\\race_chaos\\survive\\tzeentch\\fireball", 45, 8, { min=15 })
+	W("wargear\\wargear\\core\\race_chaos\\weapon_melee\\survive\\champ\\tzeench_sword", "spawn", "ability\\core\\race_chaos\\survive\\tzeentch\\spawn_rubrics", 35, 30, nil)
+	W("wargear\\wargear\\core\\race_chaos\\weapon_ranged\\survive\\champion\\grenade_pack", "enemy", "ability\\core\\race_chaos\\survive\\meltabomb_hero", 20, 25, nil)
+	W("wargear\\wargear\\core\\race_chaos\\weapon_ranged\\survive\\champion\\grenade_pack", "enemy", "ability\\core\\race_chaos\\survive\\meltabomb_hero_khorne", 20, 45, nil)
+	W("wargear\\wargear\\core\\race_chaos\\weapon_ranged\\survive\\champion\\nurgle_bile_spewer", "enemy", "ability\\core\\race_chaos\\survive\\nurgle_bile", 25, 30, nil)
+	W("wargear\\wargear\\core\\race_chaos\\weapon_ranged\\survive\\champion\\undiv_blighted_bolter", "enemy", "ability\\core\\race_chaos\\survive\\khorne\\buff_bolter", 20, 25, { forbidAnyWargear={ "mark_of_khorne" } })
+	W("wargear\\wargear\\core\\race_chaos\\weapon_ranged\\survive\\champion\\undiv_blighted_bolter", "enemy", "ability\\core\\race_chaos\\survive\\khorne\\khorne_bolter", 20, 50, { requireAnyWargear={ "mark_of_khorne" } })
+	W("wargear\\wargear\\core\\race_chaos\\weapon_ranged\\survive\\champion\\undiv_chaos_lascannon", "enemy", "ability\\core\\race_chaos\\survive\\penetrating_shot", 45, 10, { forbidAnyWargear={ "mark_of_khorne" } })
+	W("wargear\\wargear\\core\\race_chaos\\weapon_ranged\\survive\\champion\\undiv_chaos_lascannon", "enemy", "ability\\core\\race_chaos\\survive\\penetrating_shot_khorne", 45, 15, { requireAnyWargear={ "mark_of_khorne" } })
+	W("wargear\\wargear\\core\\race_eldar\\accessories\\survive\\energy_regeneration_aura", "enemy", "ability\\core\\race_eldar\\new\\general\\eld_dcannon_damage_aoe_blackhole", 45, 50, { min=10 })
+	W("wargear\\wargear\\core\\race_eldar\\accessories\\survive\\mass_confusion_rune", "enemy", "ability\\core\\race_eldar\\survive\\confuse_mass", 45, 10, { filterOut="hero" })
+	W("wargear\\wargear\\core\\race_eldar\\accessories\\survive\\new\\command_deathless", "ally", "ability\\core\\race_eldar\\invulnerability_single_target", 20, 20, { defensive=true, allyHpMax=0.78, target={ name="FindAllyExcluding", distance=20, which="MostDamaged", maxHealth=0.78 } })
+	W("wargear\\wargear\\core\\race_eldar\\accessories\\survive\\new\\command_decoy", "spawn", "ability\\core\\race_eldar\\survive\\new\\spawn_ranger", 20, 60, nil)
+	W("wargear\\wargear\\core\\race_eldar\\accessories\\survive\\new\\empower", "toggle", "ability\\core\\race_eldar\\new\\general\\empower_weapon", 25, 6, { forbidAnyWargear={ "aspiring_warlock", "epic_warlock" }, simVarMax={ ls_seer_warlock=0 } })
+	W("wargear\\wargear\\core\\race_eldar\\accessories\\survive\\new\\entangle_rune", "enemy", "ability\\core\\race_eldar\\entangle", 30, 5, { excludeTypes={ "superheavy" } })
+	W("wargear\\wargear\\core\\race_eldar\\accessories\\survive\\new\\haywire", "enemy", "ability\\core\\race_eldar\\new\\general\\eld_immobilize_target_haywiregrenade", 20, 25, { requireTypes={ "vehicle" }, excludeTypes={ "carnifex" } })
+	W("wargear\\wargear\\core\\race_eldar\\accessories\\survive\\new\\keen_vision", "ally", "ability\\core\\race_eldar\\survive\\new\\eld_buff_target_guide", 30, 20, nil)
+	W("wargear\\wargear\\core\\race_eldar\\accessories\\survive\\new\\shimmerorb", "ally", "ability\\core\\race_eldar\\new\\general\\eld_buff_aoe_shimmerorb", 30, 40, { defensive=true, allyHpMax=0.78, target={ name="FindAllyExcluding", distance=30, which="MostDamaged", maxHealth=0.78 } })
+	W("wargear\\wargear\\core\\race_eldar\\accessories\\survive\\new\\teleportation_rune", "eldar_teleport", "ability\\core\\race_eldar\\new\\farseer\\teleport_farseer", 130, 5, { defensive=true, requireAnyWargear={ "aspiring_farseer", "epic_farseer", "epic_farseer_2" } })
+	W("wargear\\wargear\\core\\race_eldar\\accessories\\survive\\new\\teleportation_rune", "eldar_teleport", "ability\\core\\race_eldar\\new\\spiritseer\\teleport_spiritseer", 130, 5, { defensive=true, requireAnyWargear={ "aspiring_spiritseer", "epic_spiritseer", "epic_spiritseer_2" } })
+	W("wargear\\wargear\\core\\race_eldar\\accessories\\survive\\new\\teleportation_rune", "eldar_teleport", "ability\\core\\race_eldar\\new\\warlock\\teleport_warlock", 130, 5, { defensive=true, requireAnyWargear={ "aspiring_warlock", "epic_warlock" } })
+	W("wargear\\wargear\\core\\race_eldar\\accessories\\survive\\new\\teleportation_rune", "eldar_teleport", "ability\\core\\race_eldar\\new\\general\\group_teleport", 130, 5, { defensive=true, forbidAnyWargear={ "aspiring_farseer", "epic_farseer", "epic_farseer_2", "aspiring_spiritseer", "epic_spiritseer", "epic_spiritseer_2", "aspiring_warlock", "epic_warlock" } })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\aspiring_farseer", "enemy", "ability\\core\\race_eldar\\survive\\destructor_force", 45, 5, nil)
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\aspiring_farseer", "enemy", "ability\\core\\race_eldar\\levitation_field", 10, 37, nil)
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\aspiring_farseer", "toggle", "ability\\core\\race_eldar\\new\\general\\energy_buffer_shield_runic", 25, 6, { defensive=true, hpMax=0.80, toggleOffHp=0.90 })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\aspiring_spiritseer", "spawn", "ability\\core\\race_eldar\\survive\\summon_wraithguard", 20, 15, nil)
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\aspiring_spiritseer", "ally_heal", "ability\\core\\race_eldar\\new\\spiritseer\\heal", 20, 10, { defensive=true, hpMax=0.72, excludeTypes={ "vehicle", "turret", "building" }, simVarMax={ unit_is_stunned=0 } })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\aspiring_spiritseer", "toggle", "ability\\core\\race_eldar\\new\\general\\energy_buffer_shield_runic", 25, 6, { defensive=true, hpMax=0.80, toggleOffHp=0.90 })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\aspiring_warlock", "enemy", "ability\\core\\race_eldar\\survive\\eld_damage_aoe_destructor", 40, 30, { simVarMax={ unit_is_stunned=0 } })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\aspiring_warlock", "enemy", "ability\\core\\race_chaos\\survive\\life_drain_hero", 30, 16, { hpMax=0.72, excludeTypes={ "vehicle", "superheavy" } })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\aspiring_warlock", "toggle", "ability\\core\\race_eldar\\new\\general\\energy_buffer_shield_runic", 25, 6, { defensive=true, hpMax=0.80, toggleOffHp=0.90 })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_farseer", "enemy", "ability\\core\\race_eldar\\new\\farseer\\eldritch_storm", 45, 20, nil)
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_farseer", "enemy", "ability\\core\\race_eldar\\new\\farseer\\psy_duel", 35, 15, nil)
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_farseer", "toggle", "ability\\core\\race_eldar\\new\\farseer\\energy_buffer_shield_farseer", 25, 6, { defensive=true, hpMax=0.80, toggleOffHp=0.90 })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_farseer_2", "enemy", "ability\\core\\race_eldar\\survive\\new\\doom", 40, 45, nil)
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_farseer_2", "spawn", "ability\\core\\race_eldar\\new\\farseer\\summon_seer", 20, 60, nil)
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_farseer_2", "toggle", "ability\\core\\race_eldar\\new\\farseer\\energy_buffer_shield_farseer", 25, 6, { defensive=true, hpMax=0.80, toggleOffHp=0.90 })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_spiritseer", "spawn", "ability\\core\\race_eldar\\survive\\summon_wraithlord_melee", 20, 60, { forbidAnyWargear={ "keen_vision" }, oncePerMatchKey="eld_wraithlord", simVarMax={ ls_wraithlord_alive=0 } })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_spiritseer", "spawn", "ability\\core\\race_eldar\\survive\\summon_wraithlord_ranged", 20, 60, { requireAnyWargear={ "keen_vision" }, oncePerMatchKey="eld_wraithlord", simVarMax={ ls_wraithlord_alive=0 } })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_spiritseer", "ally", "ability\\core\\race_eldar\\new\\spiritseer\\energy_transfer", 25, 35, { target={ name="FindAllyExcluding", distance=25, which="LowestEnergy", maxEnergyAbs=65, excludeSelf=true } })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_spiritseer", "toggle", "ability\\core\\race_eldar\\new\\spiritseer\\energy_buffer_shield_spiritseer", 25, 6, { defensive=true, hpMax=0.80, toggleOffHp=0.90 })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_spiritseer_2", "toggle", "ability\\core\\race_eldar\\new\\spiritseer\\energy_field", 15, 40, nil)
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_spiritseer_2", "ally_heal", "ability\\core\\race_eldar\\new\\spiritseer\\heal", 20, 10, { defensive=true, hpMax=0.72, excludeTypes={ "vehicle", "turret", "building" }, simVarMax={ unit_is_stunned=0 } })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_spiritseer_2", "toggle", "ability\\core\\race_eldar\\new\\spiritseer\\energy_buffer_shield_spiritseer", 25, 6, { defensive=true, hpMax=0.80, toggleOffHp=0.90 })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_warlock", "spawn", "ability\\core\\race_eldar\\new\\warlock\\summon_banshee", 20, 23, nil)
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_warlock", "toggle", "ability\\core\\race_eldar\\new\\warlock\\energy_buffer_shield_warlock", 25, 6, { defensive=true, hpMax=0.80, toggleOffHp=0.90 })
+	W("wargear\\wargear\\core\\race_eldar\\armor\\survive\\new\\epic_warlock", "enemy", "ability\\core\\race_eldar\\new\\warlock\\eld_knockback_direction_forcepush", 40, 5, nil)
+	W("wargear\\wargear\\core\\race_finalstand_warboss\\accessories_hero\\survive\\big_stompers", "enemy", "ability\\core\\race_finalstand_warboss\\survive\\warboss_leap", 30, 30, { hpMin=0.50 })
+	W("wargear\\wargear\\core\\race_finalstand_warboss\\accessories_hero\\survive\\fightn_juice", "self", "ability\\core\\race_finalstand_warboss\\survive\\warboss_fightn_juice", 40, 30, { defensive=true })
+	W("wargear\\wargear\\core\\race_finalstand_warboss\\accessories_hero\\survive\\rokks", "spawn", "ability\\core\\race_finalstand_warboss\\survive\\rokks", 45, 20, nil)
+	W("wargear\\wargear\\core\\race_finalstand_warboss\\armor\\survive\\bootin_warboss", "enemy", "ability\\core\\race_finalstand_warboss\\survive\\warboss_charge", 45, 30, { min=30, hpMin=0.50 })
+	W("wargear\\wargear\\core\\race_finalstand_warboss\\armor\\survive\\spike_heavy_warboss", "enemy", "ability\\core\\race_finalstand_warboss\\survive\\warboss_charge_angrier", 45, 18, { min=30, hpMin=0.50 })
+	W("wargear\\wargear\\core\\race_finalstand_warboss\\weapon_melee\\survive\\huge_hammer_warboss", "enemy", "ability\\core\\race_finalstand_warboss\\survive\\warboss_shockwave", 10, 5, nil)
+	W("wargear\\wargear\\core\\race_finalstand_warboss\\weapon_ranged\\survive\\snazzy_shoota_warboss", "enemy", "ability\\core\\race_finalstand_warboss\\survive\\warboss_barrage", 45, 5, { min=15 })
+	FinalStandWargear("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\acc_duelist", "ally", "ability\\core\\race_imperial_guard\\survive\\shield", 8, 15, { defensive=true, allyHpMax=0.78, target={ name="FindAllyExcluding", distance=8, which="MostDamaged", maxHealth=0.78 } })
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\acc_increase_damage", "enemy", "ability\\core\\race_imperial_guard\\survive\\taunt_target", 45, 5, { hpMin=0.50 })
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\acc_increase_damage", "ally", "ability\\core\\race_imperial_guard\\survive\\increase_damage_single_target", 25, 20, { excludeSelf=true })
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\acc_off_map_basilisk_strike", "enemy", "ability\\core\\race_imperial_guard\\survive\\basilisk_barrage", 40, 60, { forbidAnyWargear={ "acc_valk_reinforce" } })
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\acc_off_map_basilisk_strike", "enemy", "ability\\core\\race_imperial_guard\\survive\\basilisk_barrage_up", 40, 60, { requireAnyWargear={ "acc_valk_reinforce" } })
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\acc_repair", "ally_heal", "ability\\core\\race_imperial_guard\\survive\\repair_vehicle", 25, 10, { replace=true, defensive=true, hpMax=0.85, target={ name="FindAllyVehicle", distance=25, returnEntity=true, maxHealth=0.85 } })
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\acc_ursidae", "ally_heal", "ability\\core\\race_imperial_guard\\survive\\repair_vehicle", 25, 10, { defensive=true, hpMax=0.85, target={ name="FindAllyVehicle", distance=25, returnEntity=true, maxHealth=0.85 } })
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\acc_valk_bunker", "spawn", "ability\\core\\race_imperial_guard\\survive\\valk_bunker", 40, 20, { simVarMax={ ls_comm_upgrade=0 }, oncePerMatchKey="ig_valk_bunker" })
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\acc_valk_bunker", "spawn", "ability\\core\\race_imperial_guard\\survive\\drop_turret_heavy_bolter", 35, 25, { simVarMax={ ls_comm_upgrade=0 }, requireAfterKey="ig_valk_bunker" })
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\acc_valk_bunker", "spawn", "ability\\core\\race_imperial_guard\\survive\\valk_bunker_up", 40, 20, { simVarMin={ ls_comm_upgrade=1 } })
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\commander_item_retinue_stormtrooper", "spawn", "ability\\core\\race_imperial_guard\\survive\\drop_minion_stormtrooper", 20, 5, nil)
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\retinue\\acc_add_commissar", "ally", "ability\\core\\race_imperial_guard\\survive\\officer_skills\\commissar_inspire", 45, 40, nil)
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\retinue\\acc_add_commissar_cmd", "ally", "ability\\core\\race_imperial_guard\\survive\\officer_skills\\commissar_inspire", 45, 40, nil)
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\retinue\\acc_add_inqusitor", "enemy", "ability\\core\\race_imperial_guard\\survive\\officer_skills\\ig_inquisitor_shot", 30, 25, nil)
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\retinue\\acc_add_inqusitor_cmd", "enemy", "ability\\core\\race_imperial_guard\\survive\\officer_skills\\ig_inquisitor_shot", 30, 25, nil)
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\retinue\\acc_add_sergeant", "spawn", "ability\\core\\race_imperial_guard\\survive\\valk_reinforce", 35, 10, nil)
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\retinue\\acc_add_sergeant", "ally_heal", "ability\\core\\race_imperial_guard\\survive\\officer_skills\\sergeant_heal", 20, 25, { defensive=true, hpMax=0.72 })
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\retinue\\acc_add_sergeant_cmd", "spawn", "ability\\core\\race_imperial_guard\\survive\\valk_reinforce", 35, 10, nil)
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\retinue\\acc_add_sergeant_cmd", "ally_heal", "ability\\core\\race_imperial_guard\\survive\\officer_skills\\sergeant_heal", 20, 25, { defensive=true, hpMax=0.72 })
+	for _, retinueItem in ipairs({
+		"acc_add_commissar", "acc_add_commissar_cmd",
+		"acc_add_inqusitor", "acc_add_inqusitor_cmd",
+		"acc_add_sergeant", "acc_add_sergeant_cmd",
+	}) do
+		local itemPath = "wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\retinue\\" .. retinueItem
+		FinalStandWargear(itemPath, "guard_stance", "ability\\core\\race_imperial_guard\\survive\\stancehold", 25, 20, nil)
+		FinalStandWargear(itemPath, "guard_stance", "ability\\core\\race_imperial_guard\\survive\\stanceattack", 25, 20, nil)
+	end
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\turret_multilaser", "spawn", "ability\\core\\race_imperial_guard\\survive\\drop_turret_multilaser", 35, 25, { alternateKey="ig_turret_multilaser", alternatePhase=0 })
+	W("wargear\\wargear\\core\\race_imperial_guard\\accessories\\survive\\turret_multilaser", "spawn", "ability\\core\\race_imperial_guard\\survive\\drop_turret_missile", 35, 25, { alternateKey="ig_turret_multilaser", alternatePhase=1 })
+	W("wargear\\wargear\\core\\race_imperial_guard\\armor\\survive\\carapace_command", "spawn", "ability\\core\\race_imperial_guard\\survive\\valk_reinforce", 35, 10, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_imperial_guard\\armor\\survive\\carapace_default", "spawn", "ability\\core\\race_imperial_guard\\survive\\valk_reinforce", 35, 10, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_imperial_guard\\armor\\survive\\carapace_melee_resist", "spawn", "ability\\core\\race_imperial_guard\\survive\\valk_reinforce", 35, 10, nil)
+	W("wargear\\wargear\\core\\race_imperial_guard\\armor\\survive\\carapace_melee_resist", "toggle", "ability\\core\\race_imperial_guard\\survive\\refractor_field", 8, 15, nil)
+	W("wargear\\wargear\\core\\race_imperial_guard\\weapon_melee\\survive\\power_sword_defense", "self_aoe", "ability\\core\\race_imperial_guard\\survive\\clearout", 10, 5, nil)
+	W("wargear\\wargear\\core\\race_imperial_guard\\weapon_ranged\\survive\\shotgun_hero", "enemy", "ability\\core\\race_imperial_guard\\survive\\solid_slug", 40, 5, nil)
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\charge_ability", "self", "ability\\core\\race_marine\\survive\\rally_aoe", 45, 55, nil)
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\dreadnought_drop_pod", "spawn", "ability\\core\\race_marine\\survive\\drop_pod_dreadnought", 20, 60, { defensive=true, forbidAnyWargear={ "power_balanced" }, oncePerMatchKey="sm_dread_pod", simVarMax={ dreadnought_alive=0 } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\dreadnought_drop_pod", "spawn", "ability\\core\\race_marine\\survive\\drop_pod_dreadnought_mortis", 20, 60, { defensive=true, requireAnyWargear={ "power_balanced" }, oncePerMatchKey="sm_dread_pod", simVarMax={ dreadnought_alive=0, ls_mortis_alive=0 } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\dreadnought_drop_pod", "ally_heal", "ability\\core\\race_marine\\dread_heal", 30, 60, { defensive=true, hpMax=0.85, requireAfterKey="sm_dread_pod", target={ name="FindAllyVehicle", distance=30, excludeHero=true, blueprintContains="dreadnought", maxHealth=0.85 } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\drop_energy_generator", "spawn", "ability\\core\\race_marine\\survive\\drop_energy_generator", 20, 60, nil)
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\iron_halo", "toggle", "ability\\core\\race_marine\\survive\\iron_halo", 25, 5, { defensive=true, hpMax=0.80, toggleOffHp=0.90 })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\jump_pack", "enemy", "ability\\core\\race_marine\\jump", 45, 5, { min=2, hpMin=0.50, forbidAnyWargear={ "cone_attack", "powerfist_hero", "thunder_hammer_hero" } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\jump_pack", "enemy", "ability\\core\\race_marine\\jump_upgraded", 40, 5, { min=2, hpMin=0.50, requireAnyWargear={ "cone_attack", "powerfist_hero", "thunder_hammer_hero" } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\medical_kit", "ally_heal", "ability\\core\\race_marine\\heal_short_range", 8, 5, { defensive=true, hpMax=0.72, forbidAnyWargear={ "power_health_regenerative" }, target={ name="FindAllyExcluding", distance=8, which="MostDamaged", maxHealth=0.78, excludeTypes={ "vehicle", "turret", "building" } } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\medical_kit", "ally_heal", "ability\\core\\race_marine\\heal_apothecary", 23, 15, { defensive=true, hpMax=0.72, requireAnyWargear={ "power_health_regenerative" }, target={ name="FindAllyExcluding", distance=23, which="MostDamaged", maxHealth=0.78, excludeTypes={ "vehicle", "turret", "building" } } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\new\\ammo_dragonfire", "enemy", "ability\\core\\race_marine\\survive\\weaponskill\\snipe_dragonfire", 45, 5, nil)
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\new\\ammo_vengeance", "enemy", "ability\\core\\race_marine\\survive\\weaponskill\\snipe_vengeance", 45, 15, { min=2 })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\new\\combi_grenade", "enemy", "ability\\core\\race_marine\\survive\\weaponskill\\stun_grenade", 30, 10, { forbidAnyWargear={ "power_balanced" } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\new\\combi_grenade", "enemy", "ability\\core\\race_marine\\survive\\weaponskill\\plasma_grenade", 40, 35, { min=2, forbidAnyWargear={ "power_health_regenerative" } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\new\\combi_grenade", "enemy", "ability\\core\\race_marine\\survive\\apothecary\\ls_combi_dot_aoe_toxingrenade", 30, 15, { requireAnyWargear={ "power_health_regenerative" } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\new\\combi_grenade", "enemy", "ability\\core\\race_marine\\survive\\techmarine\\ls_combi_debuff_aoe_empgrenade", 30, 20, { requireAnyWargear={ "power_balanced" } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\new\\combi_melta", "enemy", "ability\\core\\race_marine\\survive\\weaponskill\\melta_shot", 25, 10, { min=3 })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\orbital_bombardment", "enemy", "ability\\core\\race_marine\\orbital_bombardment", 45, 30, { forbidAnyWargear={ "power_balanced" } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\orbital_bombardment", "enemy", "ability\\core\\race_marine\\survive\\techmarine\\orbital_bombardment_no_range", 45, 30, { requireAnyWargear={ "power_balanced" } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\rite_of_intimidation", "self_aoe", "ability\\core\\race_marine\\survive\\intimidating_shout", 20, 5, nil)
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\rite_of_the_fallen", "revive", "ability\\core\\race_marine\\ressurection", 45, 60, { defensive=true, forbidAnyWargear={ "power_health_regenerative" } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\rite_of_the_fallen", "revive", "ability\\core\\race_marine\\survive\\apothecary\\ressurection_apothecary", 45, 60, { defensive=true, requireAnyWargear={ "power_health_regenerative" } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\smoke_grenades", "enemy", "ability\\core\\race_marine\\survive\\smoke_grenade", 45, 26, nil)
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\stimpack", "self_heal", "ability\\core\\race_marine\\survive\\apothecary\\stimpack_apothecary", 20, 40, { defensive=true, hpMax=0.72, requireAnyWargear={ "power_health_regenerative" } })
+	W("wargear\\wargear\\core\\race_marine\\accessories\\survive\\stimpack", "self_heal", "ability\\core\\race_marine\\survive\\stimpack", 25, 40, { defensive=true, hpMax=0.72, forbidAnyWargear={ "power_health_regenerative" } })
+	W("wargear\\wargear\\core\\race_marine\\armor\\survive\\power_balanced", "ally_heal", "ability\\core\\race_marine\\survive\\techmarine\\repair", 12, 5, { defensive=true, hpMax=0.85, simVarMax={ unit_is_stunned=0 }, target={ name="FindAllyVehicle", distance=12, includeBuildings=true, returnEntity=true, maxHealth=0.85 } })
+	W("wargear\\wargear\\core\\race_marine\\armor\\survive\\power_balanced", "spawn", "ability\\core\\race_marine\\survive\\drop_turret_heavy_bolter", 20, 60, nil)
+	W("wargear\\wargear\\core\\race_marine\\armor\\survive\\power_knockback_immune", "spawn", "ability\\core\\race_marine\\survive\\teleport_terminator", 20, 60, { defensive=true })
+	W("wargear\\wargear\\core\\race_marine\\armor\\survive\\power_mark3", "enemy", "ability\\core\\race_marine\\survive\\teleport_mk3", 25, 10, { hpMin=0.50, forbidAnyWargear={ "cone_attack", "powerfist_hero", "thunder_hammer_hero" } })
+	W("wargear\\wargear\\core\\race_marine\\armor\\survive\\power_mark3", "enemy", "ability\\core\\race_marine\\survive\\teleport_mk3_upgraded", 35, 10, { hpMin=0.50, requireAnyWargear={ "cone_attack", "powerfist_hero", "thunder_hammer_hero" } })
+	W("wargear\\wargear\\core\\race_marine\\armor\\survive\\power_mobile", "enemy", "ability\\core\\race_marine\\jump", 45, 5, { min=2, hpMin=0.50, forbidAnyWargear={ "cone_attack", "powerfist_hero", "thunder_hammer_hero" } })
+	W("wargear\\wargear\\core\\race_marine\\armor\\survive\\power_mobile", "enemy", "ability\\core\\race_marine\\jump_upgraded", 40, 5, { min=2, hpMin=0.50, requireAnyWargear={ "cone_attack", "powerfist_hero", "thunder_hammer_hero" } })
+	W("wargear\\wargear\\core\\race_marine\\armor\\survive\\power_reactive", "self", "ability\\core\\race_marine\\survive\\sm_and_they_shall_know_no_fear", 25, 15, nil)
+	W("wargear\\wargear\\core\\race_marine\\armor\\survive\\scout_armor", "toggle", "ability\\core\\race_marine\\survive\\sm_buff_self_infiltrate", 25, 10, { defensive=true, hpMax=0.80 })
+	FinalStandWargear("wargear\\wargear\\core\\race_marine\\weapon_melee\\survive\\power_axe_hero", "enemy", "ability\\core\\race_marine\\charge", 30, 5, { hpMin=0.50 })
+	W("wargear\\wargear\\core\\race_marine\\weapon_melee\\survive\\powerfist_hero", "self_aoe", "ability\\core\\race_marine\\survive\\weaponskill\\emperors_fist", 8, 5, nil)
+	W("wargear\\wargear\\core\\race_marine\\weapon_melee\\survive\\powersword_hero", "toggle", "ability\\core\\race_marine\\survive\\storm_shield", 25, 5, { defensive=true, hpMax=0.80, toggleOffHp=0.90 })
+	W("wargear\\wargear\\core\\race_marine\\weapon_melee\\survive\\powersword_hero", "enemy", "ability\\core\\race_marine\\taunt_target", 35, 5, { hpMin=0.50 })
+	W("wargear\\wargear\\core\\race_marine\\weapon_melee\\survive\\techmarine_axe_hero", "self_aoe", "ability\\core\\race_marine\\survive\\techmarine\\ls_sm_damage_aoe_knockback", 25, 10, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_marine\\weapon_melee\\survive\\thunder_hammer_hero", "enemy", "ability\\core\\race_marine\\charge", 30, 5, { hpMin=0.50 })
+	W("wargear\\wargear\\core\\race_marine\\weapon_ranged\\survive\\bolter_stalker_hero", "enemy", "ability\\core\\race_marine\\survive\\weaponskill\\stalker_snipe_vengeance", 45, 10, { min=2 })
+	W("wargear\\wargear\\core\\race_marine\\weapon_ranged\\survive\\bolter_stalker_hero", "enemy", "ability\\core\\race_marine\\survive\\weaponskill\\stalker_snipe_dragonfire", 45, 15, { min=2 })
+	W("wargear\\wargear\\core\\race_marine\\weapon_ranged\\survive\\heavy_bolter_hero", "toggle", "ability\\core\\race_marine\\survive\\weaponskill\\heavybolter_focusfire", 25, 5, nil)
+	W("wargear\\wargear\\core\\race_marine\\weapon_ranged\\survive\\meltagun_hero", "enemy", "ability\\core\\race_marine\\survive\\meltabomb_hero", 20, 20, nil)
+	W("wargear\\wargear\\core\\race_marine\\weapon_ranged\\survive\\plasma_cannon_hero", "self", "ability\\core\\race_marine\\survive\\weaponskill\\plasma_cannon_overheat", 25, 40, nil)
+	W("wargear\\wargear\\core\\race_marine\\weapon_ranged\\survive\\plasma_gun_hero", "toggle", "ability\\core\\race_marine\\survive\\weaponskill\\plasmagun_overcharge", 25, 30, { hpMin=0.50 })
+	FinalStandWargear("wargear\\wargear\\core\\race_marine\\weapon_ranged\\survive\\plasma_pistol_hero", "enemy", "ability\\core\\race_marine\\plasma_grenade", 30, 15, nil)
+	W("wargear\\wargear\\core\\race_marine\\weapon_ranged\\survive\\scout_bolter", "enemy", "ability\\core\\race_marine\\survive\\weaponskill\\suppresive_fire", 33, 20, nil)
+	W("wargear\\wargear\\core\\race_marine\\weapon_ranged\\survive\\scout_bolter", "self", "ability\\core\\race_marine\\survive\\weaponskill\\take_aim", 25, 30, nil)
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\nec_glyph_area_siphon_heal", "toggle", "ability\\core\\race_necron\\survive\\nec_area_siphon_heal", 15, 10, { replace=true, defensive=true, hpMax=0.72, toggleOffHp=0.88, simVarMax={ upgrade_menu=0 } })
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\nec_glyph_mindshackle", "enemy", "ability\\core\\race_necron\\survive\\nec_mindshackle_scarabs", 20, 5, { filterOut="hero", excludeTypes={ "hero", "superheavy" }, simVarMax={ nec_siphon_heal_active=0, upgrade_menu=0 } })
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\nec_glyph_nanoscarabs", "toggle", "ability\\core\\race_necron\\survive\\nec_nanoscarab_heal", 25, 10, { defensive=true, hpMax=0.72, toggleOffHp=0.90, simVarMax={ upgrade_menu=0 } })
+	FinalStandWargear("wargear\\wargear\\core\\race_necron\\accessories\\survive\\nec_lightning", "enemy", "ability\\core\\race_necron\\survive\\nec_lightning_blast", 50, 5, { requireAwakened="nec_lightning" })
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\nec_necrotic_wall", "spawn", "ability\\core\\race_necron\\survive\\nec_necrotic_wall", 40, 15, { replace=true, target={ name="FindNecroticWallPosition", distance=40 } })
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\nec_phase_shifter", "self", "ability\\core\\race_necron\\survive\\nec_shroud_field", 15, 60, { defensive=true, hpMax=0.55 })
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\nec_resurrection", "spawn", "ability\\core\\race_necron\\survive\\nec_resurrection_orb", 45, 28, { target={ name="FindResurrectionOrbPosition", distance=45 } })
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\nec_solar_flare", "enemy", "ability\\core\\race_necron\\survive\\nec_solar_flare", 45, 45, nil)
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\nec_tachyon_arrow", "enemy", "ability\\core\\race_necron\\survive\\nec_tachyon_arrow", 45, 6, nil)
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\nec_tesseract_cube", "enemy", "ability\\core\\race_necron\\survive\\nec_tessaract_snare", 5, 35, { replace=true, target={ name="FindEnemyExcluding", distance=5, preferClosest=true } })
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\summon_flayed_ones", "self", "ability\\core\\race_necron\\survive\\upgrade\\summon_flayed", 20, 60, { alternateKey="nec_summon_flayed", alternatePhase=0, simVarMax={ upgrade_menu=0 } })
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\summon_flayed_ones", "spawn", "ability\\core\\race_necron\\survive\\summon_flayed", 20, 10, { alternateKey="nec_summon_flayed", alternatePhase=1, simVarMax={ upgrade_menu=0 } })
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\summon_immortal", "self", "ability\\core\\race_necron\\survive\\upgrade\\summon_immortal", 20, 60, { alternateKey="nec_summon_immortal", alternatePhase=0, simVarMax={ upgrade_menu=0 } })
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\summon_immortal", "spawn", "ability\\core\\race_necron\\survive\\summon_immortal", 20, 10, { alternateKey="nec_summon_immortal", alternatePhase=1, simVarMax={ upgrade_menu=0 } })
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\summon_warriors", "self", "ability\\core\\race_necron\\survive\\upgrade\\summon_warriors", 20, 60, { alternateKey="nec_summon_warriors", alternatePhase=0, simVarMax={ upgrade_menu=0 } })
+	W("wargear\\wargear\\core\\race_necron\\accessories\\survive\\summon_warriors", "spawn", "ability\\core\\race_necron\\survive\\summon_warriors", 20, 10, { alternateKey="nec_summon_warriors", alternatePhase=1, simVarMax={ upgrade_menu=0 } })
+	W("wargear\\wargear\\core\\race_necron\\accessories_cmd\\survive\\nec_cmd_nightbringer", "enemy", "ability\\core\\race_necron\\survive\\nec_tessaract_nightbringer", 35, 60, nil)
+	W("wargear\\wargear\\core\\race_necron\\accessories_cmd\\survive\\nec_glyph_energy_regen", "spawn", "ability\\core\\race_necron\\survive\\nec_phase_shifter", 50, 75, { replace=true, defensive=true, target={ name="FindSafeEscapePosition", distance=50 } })
+	W("wargear\\wargear\\core\\race_necron\\weapon_melee\\survive\\nec_warscythe_double_head", "self_aoe", "ability\\core\\race_necron\\survive\\nec_melee_aoe_smash", 10, 10, { replace=true, minEnemiesNear=2, enemiesNearRadius=10, closeContactRadius=6 })
+	W("wargear\\wargear\\core\\race_necron\\weapon_melee\\survive\\nec_warscythe_scythe", "self", "ability\\core\\race_necron\\survive\\weapon_art", 25, 20, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_necron\\weapon_melee\\survive\\nec_warscythe_standard", "self_aoe", "ability\\core\\race_necron\\survive\\weapon_art_special", 6, 10, { requireAwakened="nec_warscythe_standard", minEnemiesNear=1, enemiesNearRadius=6 })
+	W("wargear\\wargear\\core\\race_necron\\weapon_ranged\\survive\\nec_staff_of_light_destroyer", "enemy", "ability\\core\\race_necron\\survive\\nec_beam_barrage_2", 40, 20, { min=5 })
+	W("wargear\\wargear\\core\\race_necron\\weapon_ranged\\survive\\nec_staff_of_light_unique", "self", "ability\\core\\race_necron\\survive\\wep_aoe_toggle", 25, 20, { simVarMax={ weapon_enhancer_alpha=0, nec_siphon_heal_active=0, upgrade_menu=0 } })
+	W("wargear\\wargear\\core\\race_necron\\weapon_ranged\\survive\\nec_staff_of_light_unique", "toggle", "ability\\core\\race_necron\\survive\\awoken\\wep_aoe_toggle", 25, 20, { simVarMin={ weapon_enhancer_alpha=1 }, simVarMax={ nec_siphon_heal_active=0, upgrade_menu=0 } })
+	W("wargear\\wargear\\core\\race_necron\\weapon_ranged\\survive\\nec_staff_of_light_variation", "enemy", "ability\\core\\race_necron\\survive\\nec_phareon_lance", 20, 5, nil)
+	W("wargear\\wargear\\core\\race_ork\\accessories\\survive\\commander_tank", "spawn", "ability\\core\\race_ork\\survive\\build_looted_tank", 25, 60, { defensive=true, oncePerMatchKey="ork_looted_tank", simVarMax={ ls_tank_alive=0 } })
+	W("wargear\\wargear\\core\\race_ork\\accessories\\survive\\huge_kaboom", "spawn", "ability\\core\\race_ork\\survive\\big_kaboom", 8, 5, { maxPlantedBombs=2, bombMinSpacing=7, bombMaxEnemyDist=22 })
+	W("wargear\\wargear\\core\\race_ork\\accessories\\survive\\polarity_shielder", "ally", "ability\\core\\race_ork\\survive\\bouncy_shield", 25, 5, { defensive=true, allyHpMax=0.78, target={ name="FindAllyExcluding", distance=25, which="MostDamaged", maxHealth=0.78 } })
+	W("wargear\\wargear\\core\\race_ork\\armor\\survive\\mekboy_builda", "spawn", "ability\\core\\race_ork\\survive\\build_deff_dread", 25, 60, nil)
+	W("wargear\\wargear\\core\\race_ork\\armor\\survive\\mekboy_tricky_teleport", "enemy", "ability\\core\\race_ork\\survive\\mad_teleport", 22, 5, { hpMin=0.50 })
+	W("wargear\\wargear\\core\\race_ork\\weapon_melee\\survive\\choppa_n_basha", "enemy", "ability\\core\\race_ork\\survive\\target_stab", 8, 5, nil)
+	W("wargear\\wargear\\core\\race_ork\\weapon_melee\\survive\\stikkbomb_menu_dummy", "enemy", "ability\\core\\race_ork\\survive\\stikkbomb", 30, 5, nil)
+	W("wargear\\wargear\\core\\race_ork\\weapon_melee\\survive\\teleporty_knife", "enemy", "ability\\core\\race_ork\\survive\\mad_teleport", 22, 5, { hpMin=0.50 })
+	W("wargear\\wargear\\core\\race_ork\\weapon_ranged\\survive\\burna_hero", "enemy", "ability\\core\\race_ork\\survive\\ork_dot_aoe_burnground", 20, 45, nil)
+	W("wargear\\wargear\\core\\race_ork\\weapon_ranged\\survive\\rokkit_launcha_hero", "enemy", "ability\\core\\race_ork\\survive\\rokkit_launcha_barrage", 45, 10, { min=10 })
+	if LssAiSafeAbilityId("ability\\core\\race_ork\\survive\\target_stab") ~= nil then
+		W("wargear\\wargear\\core\\race_ork\\accessories\\survive\\debilitating_mines", "enemy", "ability\\core\\race_ork\\prox_mine_debilitating", 45, 15, { replace=true, min=8, alternateKey="ork_deb_mines", alternatePhase=0, simVarMax={ upgrade_menu=0 } })
+		W("wargear\\wargear\\core\\race_ork\\accessories\\survive\\debilitating_mines", "enemy", "ability\\core\\race_ork\\prox_mine_scatter", 45, 15, { min=8, alternateKey="ork_deb_mines", alternatePhase=1, simVarMax={ upgrade_menu=0 } })
+		W("wargear\\wargear\\core\\race_ork\\accessories\\survive\\proximity_mines", "enemy", "ability\\core\\race_ork\\prox_mine_scatter", 45, 15, { replace=true, min=8, alternateKey="ork_prox_mines", alternatePhase=0, simVarMax={ upgrade_menu=0 } })
+		W("wargear\\wargear\\core\\race_ork\\accessories\\survive\\proximity_mines", "enemy", "ability\\core\\race_ork\\prox_mine_debilitating", 45, 15, { min=8, alternateKey="ork_prox_mines", alternatePhase=1, simVarMax={ upgrade_menu=0 } })
+	end
+	W("wargear\\wargear\\core\\race_tau\\accessories\\survive\\advanced_drone_controller", "self", "ability\\core\\race_tau\\survive\\overdrive", 45, 30, { requireAnyWargear={ "cmd_drone_gun" }, simVarMin={ gun_drone_alive=1 } })
+	FinalStandWargear("wargear\\wargear\\core\\race_tau\\accessories\\survive\\advanced_drone_controller", "self", "ability\\core\\race_tau\\survive\\skyray_barrage", 45, 60, nil)
+	W("wargear\\wargear\\core\\race_tau\\accessories\\survive\\advanced_drone_controller", "self", "ability\\core\\race_tau\\survive\\stasis_field", 45, 35, { defensive=true, hpMax=0.65, requireAnyWargear={ "cmd_drone_shield" }, simVarMin={ shield_drone_alive=1 } })
+	FinalStandWargear("wargear\\wargear\\core\\race_tau\\accessories\\survive\\cmd_drone_gun", "spawn", "ability\\core\\race_tau\\survive\\drone_gun", 20, 25, { replace=true, forbidAnyWargear={ "crisis_xv85_command" } })
+	FinalStandWargear("wargear\\wargear\\core\\race_tau\\accessories\\survive\\cmd_drone_gun", "spawn", "ability\\core\\race_tau\\survive\\drone_gun_protector", 20, 25, { requireAnyWargear={ "crisis_xv85_command" } })
+	FinalStandWargear("wargear\\wargear\\core\\race_tau\\accessories\\survive\\cmd_drone_marker", "spawn", "ability\\core\\race_tau\\survive\\drone_marker", 20, 20, { replace=true, forbidAnyWargear={ "crisis_xv85_command" } })
+	FinalStandWargear("wargear\\wargear\\core\\race_tau\\accessories\\survive\\cmd_drone_marker", "spawn", "ability\\core\\race_tau\\survive\\drone_marker_protector", 20, 20, { requireAnyWargear={ "crisis_xv85_command" } })
+	FinalStandWargear("wargear\\wargear\\core\\race_tau\\accessories\\survive\\cmd_drone_shield", "spawn", "ability\\core\\race_tau\\survive\\drone_shield", 20, 25, { replace=true, defensive=true, forbidAnyWargear={ "crisis_xv85_command" } })
+	FinalStandWargear("wargear\\wargear\\core\\race_tau\\accessories\\survive\\cmd_drone_shield", "spawn", "ability\\core\\race_tau\\survive\\drone_shield_protector", 20, 25, { defensive=true, requireAnyWargear={ "crisis_xv85_command" } })
+	W("wargear\\wargear\\core\\race_tau\\accessories\\survive\\new\\command\\advanced_drone_controller", "self", "ability\\core\\race_tau\\survive\\overdrive", 45, 30, { requireAnyWargear={ "cmd_drone_gun" }, simVarMin={ gun_drone_alive=1 } })
+	W("wargear\\wargear\\core\\race_tau\\accessories\\survive\\new\\command\\advanced_drone_controller", "self", "ability\\core\\race_tau\\survive\\stasis_field", 45, 35, { defensive=true, hpMax=0.65, requireAnyWargear={ "cmd_drone_shield" }, simVarMin={ shield_drone_alive=1 } })
+	W("wargear\\wargear\\core\\race_tau\\accessories\\survive\\new\\command\\multispectral", "self", "ability\\core\\race_tau\\survive\\skyray_barrage", 45, 60, nil)
+	W("wargear\\wargear\\core\\race_tau\\accessories\\survive\\new\\failsafe_detonator", "self", "ability\\core\\race_tau\\survive\\self_destruct_self", 8, 60, { defensive=true, hpMax=0.12, nearEnemy=8 })
+	W("wargear\\wargear\\core\\race_tau\\accessories\\survive\\new\\photon_caster", "enemy", "ability\\core\\race_tau\\survive\\photon_grenade", 30, 8, { forbidAnyWargear={ "crisis_xv85_command" } })
+	W("wargear\\wargear\\core\\race_tau\\accessories\\survive\\new\\photon_caster", "enemy", "ability\\core\\race_tau\\survive\\photon_grenade_emp", 30, 12, { requireAnyWargear={ "crisis_xv85_command" } })
+	W("wargear\\wargear\\core\\race_tau\\accessories\\survive\\new\\repulsor_impact_field", "self_aoe", "ability\\core\\race_tau\\survive\\gravitic_pulse", 8, 11, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_tau\\accessories\\survive\\snare_mines", "enemy", "ability\\core\\race_tau\\survive\\snare_mine", 30, 5, { replace=true, forbidAnyWargear={ "crisis_xv85_command" } })
+	FinalStandWargear("wargear\\wargear\\core\\race_tau\\accessories\\survive\\snare_mines", "enemy", "ability\\core\\race_tau\\survive\\snare_mine_marker", 30, 5, { requireAnyWargear={ "crisis_xv85_command" } })
+	W("wargear\\wargear\\core\\race_tau\\armor\\survive\\new\\crisis_xv94_stealth", "self", "ability\\core\\race_tau\\survive\\stealth", 25, 25, { defensive=true, hpMax=0.65 })
+	FinalStandWargear("wargear\\wargear\\core\\race_tyranid\\accessories\\survive\\cheaper_abilities", "spawn", "ability\\core\\race_tyranid\\survive\\summon_zoanthrope", 20, 5, nil)
+	W("wargear\\wargear\\core\\race_tyranid\\accessories\\survive\\psychic_scream", "enemy", "ability\\core\\race_tyranid\\survive\\psychic_scream", 45, 60, nil)
+	local fsSmashId = LssAiSafeAbilityId("ability\\core\\race_tyranid\\survive\\stun_smash")
+	local smashBp = (fsSmashId ~= nil) and "ability\\core\\race_tyranid\\survive\\stun_smash" or "ability\\core\\race_tyranid\\stun_smash"
+	W("wargear\\wargear\\core\\race_tyranid\\accessories\\survive\\stun_smash", "enemy", smashBp, 15, 35, { replace=true })
+	W("wargear\\wargear\\core\\race_tyranid\\accessories\\survive\\summon_spore_mines", "spawn", "ability\\core\\race_tyranid\\survive\\summon_spore_mine", 35, 10, nil)
+	W("wargear\\wargear\\core\\race_tyranid\\accessories\\survive\\warp_field_enhanced", "toggle", "ability\\core\\race_tyranid\\survive\\psychic_shield", 25, 10, { defensive=true, hpMax=0.80, toggleOffHp=0.90 })
+	W("wargear\\wargear\\core\\race_tyranid\\armor\\survive\\bio_plasma_carapace", "enemy", "ability\\core\\race_tyranid\\survive\\bioplasma", 45, 7, nil)
+	W("wargear\\wargear\\core\\race_tyranid\\armor\\survive\\virulent_carapace", "self_aoe", "ability\\core\\race_tyranid\\toxic_miasma", 15, 5, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_tyranid\\weapon_melee\\survive\\default_talons", "spawn", "ability\\core\\race_tyranid\\survive\\summon_hormagaunt", 20, 5, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_tyranid\\weapon_melee\\survive\\talons_crushing_claws", "spawn", "ability\\core\\race_tyranid\\survive\\summon_hormagaunt", 20, 5, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_tyranid\\weapon_melee\\survive\\talons_leadership", "spawn", "ability\\core\\race_tyranid\\survive\\summon_hormagaunt", 20, 5, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_tyranid\\weapon_melee\\survive\\talons_of_life", "spawn", "ability\\core\\race_tyranid\\survive\\summon_hormagaunt", 20, 5, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_tyranid\\weapon_melee\\survive\\talons_unshakable", "spawn", "ability\\core\\race_tyranid\\survive\\summon_hormagaunt", 20, 5, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_tyranid\\weapon_ranged\\survive\\devourer", "spawn", "ability\\core\\race_tyranid\\survive\\summon_termagaunt", 20, 5, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_tyranid\\weapon_ranged\\survive\\stranglethorn", "spawn", "ability\\core\\race_tyranid\\survive\\summon_termagaunt", 20, 5, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_tyranid\\weapon_ranged\\survive\\venom_cannon_reinforcing", "spawn", "ability\\core\\race_tyranid\\survive\\summon_termagaunt", 20, 5, nil)
+	FinalStandWargear("wargear\\wargear\\core\\race_tyranid\\weapon_ranged\\survive\\venom_cannon_rending", "spawn", "ability\\core\\race_tyranid\\survive\\summon_termagaunt", 20, 5, nil)
+	W("wargear\\wargear\\xp2\\campaign\\race_marine\\accessories\\sm_acc_emp_grenade", "enemy", "ability\\xp2\\campaign\\race_imperial_guard\\all\\ig_acc_disable_aoe_emp_grenade", 20, 20, nil)
+
+	-- Strip passive nec_phylactory erroneously placed in stock ToggleAbilities
+	local phylKey = "wargear\\wargear\\core\\race_necron\\accessories\\survive\\nec_glyph_phylactory"
+	if type(wargear[phylKey]) == "table" then
+		wargear[phylKey].abilities = {}
+		wargear[phylKey].behaviors = {}
+	end
+
+	-- Patch stock Tau markerlight so timed skyray_barrage executes in FireAbilities
+	local skyrayId = LssAiSafeAbilityId("ability\\core\\race_tau\\survive\\skyray_barrage")
+	local markerKey = "wargear\\wargear\\core\\race_tau\\accessories\\survive\\markerlight"
+	if type(wargear[markerKey]) == "table" and type(wargear[markerKey].abilities) == "table" then
+		local hasOtherToggle = false
+		for _, ab in pairs(wargear[markerKey].abilities) do
+			if type(ab) == "table" then
+				local isSkyray = (skyrayId ~= nil and ab.blueprint == skyrayId) or
+					(type(ab.name) == "string" and string.find(ab.name, "Sky Ray", 1, true) ~= nil)
+				if isSkyray then
+					ab.abilityBehavior = nil
+					ab.target = nil
+				elseif ab.abilityBehavior == "toggle" then
+					hasOtherToggle = true
+				end
+			end
+		end
+		if not hasOtherToggle and type(wargear[markerKey].behaviors) == "table" then
+			local filteredBeh = {}
+			for _, b in pairs(wargear[markerKey].behaviors) do
+				if type(b) == "table" and b.name ~= "ToggleAbilities" then
+					table.insert(filteredBeh, b)
+				end
+			end
+			wargear[markerKey].behaviors = filteredBeh
+		end
+	end
+
+	-- Patch stock Tau missiles with live ls_tau_cant_attack gate & jump armors against upgraded jumps
+	local aaMissileId = LssAiSafeAbilityId("ability\\core\\race_tau\\survive\\aa_missile")
+	local fragMissileId = LssAiSafeAbilityId("ability\\core\\race_tau\\survive\\frag_missile")
+	for _, mKey in ipairs({
+		"wargear\\wargear\\core\\race_tau\\accessories\\survive\\missiles_antiarmor",
+		"wargear\\wargear\\core\\race_tau\\accessories\\survive\\missiles_fragmentation",
+	}) do
+		local entry = wargear[mKey]
+		if type(entry) == "table" and type(entry.abilities) == "table" then
+			for _, ab in pairs(entry.abilities) do
+				if type(ab) == "table" and ((aaMissileId ~= nil and ab.blueprint == aaMissileId) or
+					(fragMissileId ~= nil and ab.blueprint == fragMissileId) or true) then
+					ab.lssSimVarMax = ab.lssSimVarMax or {}
+					ab.lssSimVarMax.ls_tau_cant_attack = 0
+				end
+			end
+		end
+	end
+	local tauJumpId = LssAiSafeAbilityId("ability\\core\\race_tau\\survive\\jump")
+	for _, jKey in ipairs({
+		"wargear\\wargear\\core\\race_tau\\armor\\survive\\crisis_xv8_default",
+		"wargear\\wargear\\core\\race_tau\\armor\\survive\\crisis_xv811_lite",
+		"wargear\\wargear\\core\\race_tau\\armor\\survive\\crisis_xv85_command",
+		"wargear\\wargear\\core\\race_tau\\armor\\survive\\new\\crisis_xv811_lite",
+		"wargear\\wargear\\core\\race_tau\\armor\\survive\\new\\crisis_xv85_command",
+	}) do
+		local entry = wargear[jKey]
+		if type(entry) == "table" and type(entry.abilities) == "table" then
+			for _, ab in pairs(entry.abilities) do
+				if type(ab) == "table" and (tauJumpId == nil or ab.blueprint == tauJumpId) then
+					ab.lssForbidAnyWargear = { "crisis_xv813_agile", "crisis_xv89_armored", "shield_iridium_plated" }
+				end
+			end
+		end
+	end
+
+	-- Patch stock Eldar entangle_rune, Tyranid horrify, and shield toggles
+	local stockEntangleKey = "wargear\\wargear\\core\\race_eldar\\accessories\\survive\\entangle_rune"
+	if type(wargear[stockEntangleKey]) == "table" and type(wargear[stockEntangleKey].abilities) == "table" then
+		for _, ab in pairs(wargear[stockEntangleKey].abilities) do
+			if type(ab) == "table" then
+				ab.target = { name = "FindEnemyExcluding", distance = 30, excludeTypes = { "superheavy" } }
+			end
+		end
+	end
+	local stockHorrifyKey = "wargear\\wargear\\core\\race_tyranid\\armor\\survive\\maneuverable_carapace"
+	if type(wargear[stockHorrifyKey]) == "table" and type(wargear[stockHorrifyKey].abilities) == "table" then
+		for _, ab in pairs(wargear[stockHorrifyKey].abilities) do
+			if type(ab) == "table" then
+				ab.target = { name = "FindEnemyExcluding", distance = 25, excludeTypes = { "turret", "vehicle", "hero" } }
+			end
+		end
+	end
+	local farseerShieldKey = "wargear\\wargear\\core\\race_eldar\\armor\\survive\\farseer_armor_energy_buffer"
+	if type(wargear[farseerShieldKey]) == "table" and type(wargear[farseerShieldKey].abilities) == "table" then
+		for _, ab in pairs(wargear[farseerShieldKey].abilities) do
+			if type(ab) == "table" and ab.abilityBehavior == "toggle" then
+				ab.lssToggleOffHp = ab.lssToggleOffHp or 0.90
+			end
+		end
+	end
+
+	-- Post-patch all Necron entries for upgrade_menu / nec_siphon_heal_active / Resurrection Orb
+	local necResOrbId = LssAiSafeAbilityId("ability\\core\\race_necron\\survive\\nec_resurrection_orb")
+	local siphonExempt = {
+		["ability\\core\\race_necron\\survive\\nec_area_siphon_heal"] = true,
+		["ability\\core\\race_necron\\survive\\awoken\\area_siphon_heal"] = true,
+		["ability\\core\\race_necron\\survive\\nec_nanoscarab_heal"] = true,
+		["ability\\core\\race_necron\\survive\\awoken\\nanoscarab_heal"] = true,
+		["ability\\core\\race_necron\\survive\\nec_solar_flare"] = true,
+		["ability\\core\\race_necron\\survive\\awoken\\solar_flare"] = true,
+		["ability\\core\\race_necron\\survive\\nec_phareon_lance"] = true,
+		["ability\\core\\race_necron\\survive\\awoken\\phareon_lance"] = true,
+		["ability\\core\\race_necron\\survive\\weapon_art"] = true,
+		["ability\\core\\race_necron\\survive\\weapon_art_special"] = true,
+		["ability\\core\\race_necron\\survive\\summon_flayed"] = true,
+		["ability\\core\\race_necron\\survive\\summon_immortal"] = true,
+		["ability\\core\\race_necron\\survive\\summon_warriors"] = true,
+		["ability\\core\\race_necron\\survive\\upgrade\\summon_flayed"] = true,
+		["ability\\core\\race_necron\\survive\\upgrade\\summon_immortal"] = true,
+		["ability\\core\\race_necron\\survive\\upgrade\\summon_warriors"] = true,
+	}
+	for wgKey, wgEntry in pairs(wargear) do
+		if type(wgKey) == "string" and string.find(wgKey, "race_necron", 1, true) and
+			type(wgEntry) == "table" and type(wgEntry.abilities) == "table" then
+			for _, ab in pairs(wgEntry.abilities) do
+				if type(ab) == "table" then
+					ab.lssSimVarMax = ab.lssSimVarMax or {}
+					ab.lssSimVarMax.upgrade_menu = ab.lssSimVarMax.upgrade_menu or 0
+					local isExempt = (type(ab.name) == "string" and siphonExempt[ab.name] == true)
+					if not isExempt then
+						local resolvedExempt = false
+						for bpPath in pairs(siphonExempt) do
+							local eid = LssAiSafeAbilityId(bpPath)
+							if eid ~= nil and ab.blueprint == eid then
+								resolvedExempt = true
+								break
+							end
+						end
+						isExempt = resolvedExempt
+					end
+					if not isExempt then
+						ab.lssSimVarMax.nec_siphon_heal_active = ab.lssSimVarMax.nec_siphon_heal_active or 0
+					end
+					if (necResOrbId ~= nil and ab.blueprint == necResOrbId) or
+						(type(ab.name) == "string" and string.find(ab.name, "nec_resurrection_orb", 1, true) ~= nil) then
+						ab.target = { name = "FindResurrectionOrbPosition", distance = 45 }
+					end
+				end
+			end
+		end
+	end
+
+	-- Post-patch stock Ork Kaboom, Energy Transfer, and Eldar shield/fleet items
+	local hugeKaboomWg = wargear["wargear\\wargear\\core\\race_ork\\accessories\\survive\\huge_kaboom"]
+	if type(hugeKaboomWg) == "table" and type(hugeKaboomWg.abilities) == "table" then
+		for _, ab in pairs(hugeKaboomWg.abilities) do
+			if type(ab) == "table" then
+				ab.lssMaxPlantedBombs = ab.lssMaxPlantedBombs or 2
+				ab.lssBombMinSpacing = ab.lssBombMinSpacing or 7
+				ab.lssBombMaxEnemyDist = ab.lssBombMaxEnemyDist or 22
+			end
+		end
+	end
+	local orkEnergyWg = wargear["wargear\\wargear\\core\\race_ork\\accessories\\survive\\energy_transfer"]
+	if type(orkEnergyWg) == "table" and type(orkEnergyWg.abilities) == "table" then
+		for _, ab in pairs(orkEnergyWg.abilities) do
+			if type(ab) == "table" then
+				ab.target = { name = "FindAllyExcluding", distance = 25, which = "LowestEnergy", maxEnergyAbs = 65, excludeSelf = true }
+			end
+		end
+	end
+	local eldShieldWg = wargear["wargear\\wargear\\core\\race_eldar\\accessories\\survive\\shield_rune"]
+	if type(eldShieldWg) == "table" and type(eldShieldWg.abilities) == "table" then
+		for _, ab in pairs(eldShieldWg.abilities) do
+			if type(ab) == "table" then
+				ab.lssDefensive = true
+				ab.lssAllyHealthMax = ab.lssAllyHealthMax or 0.78
+				ab.target = { name = "FindAllyExcluding", distance = 20, which = "MostDamaged", maxHealth = 0.78 }
+			end
+		end
+	end
+	for _, fleetId in ipairs({
+		LssAiSafeAbilityId("ability\\core\\race_eldar\\fleet_of_foot"),
+		LssAiSafeAbilityId("ability\\core\\race_eldar\\new\\general\\fleet_of_foot"),
+	}) do
+		if fleetId ~= nil then
+			for wgKey, wgEntry in pairs(wargear) do
+				if type(wgKey) == "string" and string.find(wgKey, "race_eldar", 1, true) and
+					type(wgEntry) == "table" and type(wgEntry.abilities) == "table" then
+					for _, ab in pairs(wgEntry.abilities) do
+						if type(ab) == "table" and ab.blueprint == fleetId then
+							ab.lssDefensive = true
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Post-patch Mekboy LSSFS active abilities against open upgrade_menu
+	if LssAiSafeAbilityId("ability\\core\\race_ork\\survive\\target_stab") ~= nil then
+		local bigKaboomId = LssAiSafeAbilityId("ability\\core\\race_ork\\survive\\big_kaboom")
+		for wgKey, wgEntry in pairs(wargear) do
+			if type(wgKey) == "string" and string.find(wgKey, "race_ork", 1, true) and
+				type(wgEntry) == "table" and type(wgEntry.abilities) == "table" then
+				for _, ab in pairs(wgEntry.abilities) do
+					if type(ab) == "table" and not (bigKaboomId ~= nil and ab.blueprint == bigKaboomId) then
+						ab.lssSimVarMax = ab.lssSimVarMax or {}
+						ab.lssSimVarMax.upgrade_menu = ab.lssSimVarMax.upgrade_menu or 0
+					end
+				end
+			end
+		end
+	end
+
+	local baseDoppId = LssAiSafeAbilityId("ability\\core\\race_chaos\\survive\\summon_doppelganger")
+	local advDoppId = LssAiSafeAbilityId("ability\\core\\race_chaos\\survive\\summon_doppelganger_advanced")
+	local fsChampDoppKey = "wargear\\wargear\\core\\race_chaos\\accessories\\survive\\champion\\undiv_summon_doppelganger"
+	if baseDoppId ~= nil or advDoppId ~= nil then
+		for wgKey, wgEntry in pairs(wargear) do
+			if wgKey ~= fsChampDoppKey and type(wgEntry) == "table" and type(wgEntry.abilities) == "table" then
+				for _, ab in pairs(wgEntry.abilities) do
+					if type(ab) == "table" then
+						if baseDoppId ~= nil and (ab.blueprint == baseDoppId or ab.blueprint == "ability\\core\\race_chaos\\survive\\summon_doppelganger") then
+							ab.lssSimVarMax = ab.lssSimVarMax or { armor_enhancer = 0, narcissist = 0 }
+						elseif advDoppId ~= nil and (ab.blueprint == advDoppId or ab.blueprint == "ability\\core\\race_chaos\\survive\\summon_doppelganger_advanced") then
+							ab.lssSimVarMin = ab.lssSimVarMin or { armor_enhancer = 1 }
+							ab.lssSimVarMax = ab.lssSimVarMax or { narcissist = 0 }
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return true
+end
+
+local function LssAiInitToggleBehaviors(self, params)
+	if type(self.data) ~= "table" or type(self.data.abilities) ~= "table" then return end
+	params.toggleAbilities = {}
+	for k, v in pairs(self.data.abilities) do
+		if type(v) == "table" and v.abilityBehavior == params.abilityBehavior then
+			v.toggleOn = v.toggleOn or "combat"
+			v.id = v.id or ("lss_toggle_" .. tostring(v.blueprint or k) .. "_" .. tostring(k))
+			if self[v.id] == nil then self[v.id] = false end
+			table.insert(params.toggleAbilities, v)
+		end
+	end
+	if #params.toggleAbilities < 1 and type(self.behaviorList) == "table" then
+		for k, v in pairs(self.behaviorList) do
+			if v == params then
+				self.behaviorList[k] = nil
+			end
+		end
+	end
+end
+
+local function LssAiCollectFriendlyHeroes(self)
+	local allies = {}
+	local downed = {}
+	local seenSquads = {}
+	local ourTeam = Player_GetTeam(self.player)
+
+	local function ConsiderUnit(u)
+		if type(u) ~= "table" or not LssAiIsSpawned(u.sgroup) then return end
+		if u.owner ~= nil and u.doppelganger ~= true and u.summonedDoppelganger ~= true then return end
+		local count = SGroup_CountSpawned(u.sgroup)
+		for i = 1, count do
+			local sq = SGroup_GetSpawnedSquadAt(u.sgroup, i)
+			if sq ~= nil then
+				local gid = LssAiSafeSquadId(sq)
+				if gid ~= nil and not seenSquads[gid] then
+					seenSquads[gid] = true
+					local sqOwner = Util_GetPlayerOwner(sq)
+					if sqOwner == nil or Player_GetTeam(sqOwner) == ourTeam then
+						local conscious = Squad_IsAnyConscious(sq)
+						local pos = LssAiSafePos(sq)
+						local isHuman = u.player ~= nil and Misc_IsHumanPlayer(u.player)
+						if conscious then
+							table.insert(allies, { unit = u, squad = sq, gid = gid, pos = pos, human = isHuman })
+						elseif u.summonedDoppelganger ~= true then
+							table.insert(downed, { unit = u, squad = sq, gid = gid, pos = pos })
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if Survive and type(Survive.players) == "table" then
+		for _, p in pairs(Survive.players) do
+			if type(p) == "table" then ConsiderUnit(p.hero) end
+		end
+	end
+	if Survive and type(Survive.heroes) == "table" then
+		for _, u in pairs(Survive.heroes) do
+			ConsiderUnit(u)
+		end
+	end
+	if WaveManager and type(WaveManager.waves) == "table" and WaveManager.currentWave ~= nil then
+		local activeWave = WaveManager.waves[WaveManager.currentWave]
+		if type(activeWave) == "table" and type(activeWave.units) == "table" then
+			for _, u in pairs(activeWave.units) do
+				if type(u) == "table" and (u.doppelganger == true or u.summonedDoppelganger == true) then
+					ConsiderUnit(u)
+				end
+			end
+		end
+	end
+	if Survive and type(Survive.Targeting) == "table" and type(Survive.Targeting.GetAllFriendlyUnconscious) == "function" then
+		local extra = Survive.Targeting.GetAllFriendlyUnconscious(self, {})
+		if extra and LssAiIsSpawned(extra) then
+			for i = 1, SGroup_CountSpawned(extra) do
+				local sq = SGroup_GetSpawnedSquadAt(extra, i)
+				if sq ~= nil then
+					local gid = LssAiSafeSquadId(sq)
+					if gid ~= nil and not seenSquads[gid] then
+						seenSquads[gid] = true
+						table.insert(downed, { squad = sq, gid = gid, pos = LssAiSafePos(sq) })
+					end
+				end
+			end
+			if type(Util_GroupDelete) == "function" then
+				Util_GroupDelete(extra)
+			end
+		end
+	end
+	return allies, downed
+end
+
+local function LssAiUpdateIncomingDps(self, hp, now)
+	if self.lssLastHp ~= nil and self.lssLastHpTime ~= nil then
+		local dt = now - self.lssLastHpTime
+		if dt > 0.05 then
+			if hp < self.lssLastHp then
+				local instDps = (self.lssLastHp - hp) / dt
+				self.lssEmaDps = (self.lssEmaDps or 0) * 0.4 + instDps * 0.6
+			else
+				self.lssEmaDps = (self.lssEmaDps or 0) * 0.7
+			end
+			self.lssLastHp = hp
+			self.lssLastHpTime = now
+		end
+	else
+		self.lssLastHp = hp
+		self.lssLastHpTime = now
+		self.lssEmaDps = 0
+	end
+end
+
+local function LssAiReviveClaimsForTeam(self)
+	Survive.data = Survive.data or {}
+	Survive.data.lssReviveClaims = Survive.data.lssReviveClaims or {}
+	local ourTeam = Player_GetTeam(self.player)
+	Survive.data.lssReviveClaims[ourTeam] = Survive.data.lssReviveClaims[ourTeam] or {}
+	return Survive.data.lssReviveClaims[ourTeam]
+end
+
+local function LssAiCaptureClaimsForTeam(self)
+	Survive.data = Survive.data or {}
+	Survive.data.lssCaptureClaims = Survive.data.lssCaptureClaims or {}
+	local ourTeam = Player_GetTeam(self.player)
+	Survive.data.lssCaptureClaims[ourTeam] = Survive.data.lssCaptureClaims[ourTeam] or {}
+	return Survive.data.lssCaptureClaims[ourTeam]
+end
+
+local function LssAiCleanReviveClaims(self, downedById)
+	local claims = LssAiReviveClaimsForTeam(self)
+	for gid, rescuer in pairs(claims) do
+		if downedById[gid] == nil or type(rescuer) ~= "table" or LssAiIsUnitDeadOrKo(rescuer) or
+			type(rescuer.lssRevive) ~= "table" or rescuer.lssRevive.gid ~= gid then
+			claims[gid] = nil
+		end
+	end
+	return claims
+end
+
+local function LssAiReleaseRevive(self)
+	if type(self.lssRevive) == "table" and self.player ~= nil then
+		local claims = LssAiReviveClaimsForTeam(self)
+		local gid = self.lssRevive.gid
+		if claims[gid] == self then
+			claims[gid] = nil
+		end
+	end
+	self.lssRevive = nil
+	self.lssSuppressOffensive = false
+end
+
+local function LssAiReleaseCaptureClaim(self)
+	if self.lssCaptureKey ~= nil and self.player ~= nil then
+		local claims = LssAiCaptureClaimsForTeam(self)
+		if claims[self.lssCaptureKey] == self then
+			claims[self.lssCaptureKey] = nil
+		end
+	end
+	self.lssCaptureKey = nil
+	self.lssCapturePoint = nil
+end
+
+local function LssAiCanReviveRole(self, role)
+	if role == "companion" or role == "wave_clone" then
+		return true
+	end
+	if role == "doppelganger" then
+		return self.lssDoppelgangerCanRevive == true
+	end
+	return false
+end
+
+local function LssAiHandleRevive(self, hp, now, downed, role)
+	if not LssAiCanReviveRole(self, role) then
+		LssAiReleaseRevive(self)
+		return false
+	end
+	local cprId = LssAiSafeAbilityId("ability\\core\\race_marine\\cpr")
+	if cprId == nil then
+		LssAiReleaseRevive(self)
+		return false
+	end
+
+	local downedById = {}
+	for _, d in ipairs(downed) do
+		downedById[d.gid] = d
+	end
+	local claims = LssAiCleanReviveClaims(self, downedById)
+
+	if type(self.lssRevive) == "table" then
+		local rev = self.lssRevive
+		local targetEntry = downedById[rev.gid]
+		if targetEntry == nil then
+			LssAiReleaseRevive(self)
+		else
+			local elapsed = math.max(0, now - (rev.startedAt or now))
+			local remaining = math.max(0.5, 5.0 - elapsed)
+			local projectedHp = hp - (self.lssEmaDps or 0) * remaining
+			if hp < 0.15 and projectedHp <= 0.05 then
+				LssAiReleaseRevive(self)
+				return false
+			end
+			LssAiReleaseCaptureClaim(self)
+			self.lssSuppressOffensive = true
+			self.lssTacticalLockUntil = now + 2.0
+
+			local activeCmd = Util_GetActiveSquadCommand(self.sgroup)
+			local moving = SGroup_IsMoving(self.sgroup, ANY)
+			if SQUADSTATEID_Ability ~= nil and activeCmd == SQUADSTATEID_Ability then
+				return true
+			end
+			if moving and (activeCmd == SQUADSTATEID_Move or now - rev.lastIssuedAt < 4.0) then
+				return true
+			end
+			if (now - rev.lastIssuedAt) >= 1.5 then
+				rev.lastIssuedAt = now
+				Cmd_Ability(self.sgroup, cprId, targetEntry.squad)
+			end
+			return true
+		end
+	end
+
+	if #downed == 0 then return false end
+
+	local selfPos = LssAiSafePos(self.sgroup)
+	local chosen, bestPriority, bestDist
+	for _, d in ipairs(downed) do
+		if claims[d.gid] == nil then
+			-- Registered heroes precede other squads from the native unconscious filter.
+			local priority = d.unit and 1 or 2
+			local dist = (selfPos and d.pos) and World_DistancePointToPoint(selfPos, d.pos) or 10
+			if not chosen or priority < bestPriority or (priority == bestPriority and dist < bestDist) then
+				chosen, bestPriority, bestDist = d, priority, dist
+			end
+		end
+	end
+	if chosen == nil then return false end
+
+	local projected = hp - (self.lssEmaDps or 0) * 5.0
+	if hp < 0.15 or (hp < 0.30 and projected <= 0.05) then
+		return false
+	end
+
+	LssAiReleaseCaptureClaim(self)
+	claims[chosen.gid] = self
+	self.lssRevive = { gid = chosen.gid, squad = chosen.squad, startedAt = now, lastIssuedAt = now }
+	self.lssSuppressOffensive = true
+	self.lssTacticalLockUntil = now + 2.0
+	Cmd_Ability(self.sgroup, cprId, chosen.squad)
+	return true
+end
+
+local function LssAiCollectNearbyEnemies(self, range)
+	local list = {}
+	local seen = {}
+	if not (Survive and type(Survive.Targeting) == "table") then return list end
+	local sg = nil
+	if type(Survive.Targeting.GetAllNearbyEnemies) == "function" then
+		sg = Survive.Targeting.GetAllNearbyEnemies(self, { distance = range or 80 })
+	end
+	if sg and LssAiIsSpawned(sg) then
+		for i = 1, SGroup_CountSpawned(sg) do
+			local sq = SGroup_GetSpawnedSquadAt(sg, i)
+			if sq ~= nil then
+				local gid = LssAiSafeSquadId(sq)
+				if gid ~= nil and not seen[gid] then
+					seen[gid] = true
+					table.insert(list, { squad = sq, gid = gid, pos = LssAiSafePos(sq), hp = Squad_GetHealth(sq) })
+				end
+			end
+		end
+		if type(Util_GroupDelete) == "function" then
+			Util_GroupDelete(sg)
+		end
+	end
+	return list
+end
+
+local function LssAiCountNear(units, pos, radius, excluding)
+	local n = 0
+	for _, u in ipairs(units) do
+		if (excluding == nil or u.unit ~= excluding) and u.pos and World_DistancePointToPoint(pos, u.pos) <= radius then
+			n = n + 1
+		end
+	end
+	return n
+end
+
+local function LssAiOutnumbered(self, pos, allies, enemies, hp)
+	local threshold = hp < 0.50 and 2 or 3
+	return pos ~= nil and #enemies >= threshold and
+		LssAiCountNear(enemies, pos, 18) >= threshold + 2 * LssAiCountNear(allies, pos, 18, self)
+end
+
+Survive = Survive or {}
+Survive.Targeting = Survive.Targeting or {}
+
+function Survive.Targeting.FindNecroticWallPosition(self, params)
+	params = params or {}
+	local maxDist = params.distance or 40
+	local origin = LssAiSafePos(self.sgroup)
+	if origin == nil then return nil end
+	local allies, downed = LssAiCollectFriendlyHeroes(self)
+	local enemies = LssAiCollectNearbyEnemies(self, maxDist)
+	if #enemies == 0 then return nil end
+	local chosen, chosenDist, bestPreferred = nil, 999999, 999999
+	for _, e in ipairs(enemies) do
+		if e.pos ~= nil then
+			local d = World_DistancePointToPoint(origin, e.pos)
+			if d >= 8 and d <= maxDist and d < bestPreferred then
+				chosen, chosenDist, bestPreferred = e, d, d
+			elseif bestPreferred == 999999 and d >= 6 and d <= maxDist and d < chosenDist then
+				chosen, chosenDist = e, d
+			end
+		end
+	end
+	if chosen == nil or chosen.pos == nil then return nil end
+	local wallDist = math.min(maxDist, math.max(7, chosenDist * 0.65))
+	local dx = chosen.pos.x - origin.x
+	local dz = chosen.pos.z - origin.z
+	local len = math.sqrt(dx * dx + dz * dz)
+	if len < 0.01 then return nil end
+	local wallPos = Util_ScarPos(origin.x + dx * wallDist / len, origin.z + dz * wallDist / len)
+	for _, a in ipairs(allies) do
+		if a.unit ~= self and a.pos ~= nil and World_DistancePointToPoint(wallPos, a.pos) < 7 then
+			return nil
+		end
+	end
+	for _, dn in ipairs(downed) do
+		if dn.pos ~= nil and World_DistancePointToPoint(wallPos, dn.pos) < 7 then
+			return nil
+		end
+	end
+	return wallPos
+end
+
+function Survive.Targeting.FindSafeEscapePosition(self, params)
+	params = params or {}
+	local maxDist = params.distance or 50
+	local origin = LssAiSafePos(self.sgroup)
+	if origin == nil then return nil end
+	local hp = SGroup_GetAvgHealth(self.sgroup)
+	local allies = LssAiCollectFriendlyHeroes(self)
+	local enemies = LssAiCollectNearbyEnemies(self, 85)
+	if LssAiCountNear(enemies, origin, 18) == 0 then return nil end
+	if hp > 0.55 and not LssAiOutnumbered(self, origin, allies, enemies, hp) then return nil end
+	local best, bestScore = nil, -999999
+	local function consider(pos, bonus)
+		if pos == nil then return end
+		local dist = World_DistancePointToPoint(origin, pos)
+		if dist >= 10 and dist <= maxDist and LssAiCountNear(enemies, pos, 18) == 0 then
+			local score = (bonus or 0) - dist
+			if score > bestScore then
+				best, bestScore = pos, score
+			end
+		end
+	end
+	for _, a in ipairs(allies) do
+		if a.unit ~= self and a.pos ~= nil and a.unit ~= nil and LssAiIsSpawned(a.unit.sgroup) then
+			consider(a.pos, SGroup_GetAvgHealth(a.unit.sgroup) * 100)
+		end
+	end
+	if best == nil then
+		consider(self.lssLastSafePos, 0)
+	end
+	return best
+end
+
+-- Use occupied or previously visited ground by default, and optionally search
+-- directional clear ground away from nearby threats for personal escapes.
+local function LssAiRallyPoint(self, origin, allies, enemies, minDistance, maxDistance, allowDirectional)
+	local maxDist = maxDistance or 60
+	local best, bestDist = nil, maxDist + 1
+	local function consider(pos)
+		if pos == nil then return end
+		local dist = World_DistancePointToPoint(origin, pos)
+		if dist >= minDistance and dist <= maxDist and dist < bestDist and LssAiCountNear(enemies, pos, 20) == 0 then
+			best, bestDist = pos, dist
+		end
+	end
+	for _, a in ipairs(allies) do
+		if a.unit ~= self then consider(a.pos) end
+	end
+	if best == nil then consider(self.lssLastSafePos) end
+	if best == nil and allowDirectional and origin ~= nil and #enemies > 0 then
+		local ax, az, count = 0, 0, 0
+		for _, e in ipairs(enemies) do
+			if e.pos ~= nil and World_DistancePointToPoint(origin, e.pos) <= 30 then
+				ax = ax + (origin.x - e.pos.x)
+				az = az + (origin.z - e.pos.z)
+				count = count + 1
+			end
+		end
+		if count == 0 then
+			for _, e in ipairs(enemies) do
+				if e.pos ~= nil then
+					ax = ax + (origin.x - e.pos.x)
+					az = az + (origin.z - e.pos.z)
+					count = count + 1
+				end
+			end
+		end
+		local len = math.sqrt(ax * ax + az * az)
+		if len < 0.01 then ax, az, len = 1, 0, 1 end
+		ax, az = ax / len, az / len
+		local halfW = type(World_GetWidth) == "function" and (World_GetWidth() * 0.42) or nil
+		local halfL = type(World_GetLength) == "function" and (World_GetLength() * 0.42) or nil
+		local rawDists = (maxDist >= 75) and { 80, 62, 46, 34, 24 } or { 34, 26, 20 }
+		local angles = (maxDist >= 75) and { 0, 35, -35, 70, -70, 110, -110 } or { 0, 35, -35, 70, -70 }
+		local bestClearScore = -1
+		for _, rawD in ipairs(rawDists) do
+			local d = math.min(maxDist, math.max(minDistance, rawD))
+			if d >= minDistance and d <= maxDist then
+				for _, angleDeg in ipairs(angles) do
+					local rad = math.rad(angleDeg)
+					local c, s = math.cos(rad), math.sin(rad)
+					local rx, rz = ax * c - az * s, ax * s + az * c
+					local candX, candZ = origin.x + rx * d, origin.z + rz * d
+					if (halfW == nil or math.abs(candX) <= halfW) and (halfL == nil or math.abs(candZ) <= halfL) then
+						local cand = Util_ScarPos(candX, candZ)
+						local nearestEnemy = 999999
+						for _, e in ipairs(enemies) do
+							if e.pos ~= nil then
+								local ed = World_DistancePointToPoint(cand, e.pos)
+								if ed < nearestEnemy then nearestEnemy = ed end
+							end
+						end
+						if nearestEnemy >= 15 then
+							local score = nearestEnemy * 10 + ((maxDist >= 75) and (d * 0.5) or (-d))
+							if score > bestClearScore then
+								best, bestClearScore = cand, score
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function LssAiTryRetreatAbility(self, rally)
+	return rally ~= nil and Survive.Behavior.FireAbilities(self, {
+		abilityBehavior = "lssRetreat", lssRetreatPosition = rally,
+	})
+end
+
+local function LssAiIsHostileNpcPlayer(player)
+	if player == nil or not (Survive and type(Survive.data) == "table") then return false end
+	local pid = Player_GetID(player)
+	local enemyNPC = Survive.data.enemyNPC
+	local jerkNPC = Survive.data.jerkNPC
+	if enemyNPC ~= nil and pid == Player_GetID(enemyNPC) then return true end
+	if jerkNPC ~= nil and pid == Player_GetID(jerkNPC) then return true end
+	return false
+end
+
+local function LssAiShareAlliedPlayerFow()
+	Survive.data = Survive.data or {}
+	if Survive.data.lssAlliedFowShared then return end
+	if type(World_EnablePlayerToPlayerFOW) ~= "function" or type(World_GetPlayerAt) ~= "function" then
+		return
+	end
+	local count = type(World_GetPlayerCount) == "function" and World_GetPlayerCount() or 8
+	local allyRef = World_GetPlayerAt(1)
+	if allyRef == nil then return end
+	local allyTeam = Player_GetTeam(allyRef)
+	local allied = {}
+	for i = 1, count do
+		local p = World_GetPlayerAt(i)
+		if p ~= nil and Player_GetTeam(p) == allyTeam and not LssAiIsHostileNpcPlayer(p) then
+			table.insert(allied, p)
+		end
+	end
+	if #allied < 2 then return end
+	for i = 1, #allied do
+		for j = 1, #allied do
+			if i ~= j then
+				pcall(World_EnablePlayerToPlayerFOW, allied[i], allied[j], false)
+			end
+		end
+	end
+	Survive.data.lssAlliedFowShared = true
+end
+
+local function LssAiRevealAlliedSquadFow(squad, radius, seenGids, allyTeam, knownGid)
+	if knownGid ~= nil and type(Squad_IsValid) == "function" then
+		local okK, validK = pcall(Squad_IsValid, knownGid)
+		if not okK or not validK then return false end
+	end
+	local gid = LssAiSafeSquadId(squad)
+	if gid == nil then return false end
+	if seenGids[gid] then return true end
+	if type(Squad_Count) == "function" then
+		local okC, cnt = pcall(Squad_Count, squad)
+		if not okC or not cnt or cnt <= 0 then return false end
+	end
+	local owner = nil
+	if type(Util_GetPlayerOwner) == "function" then
+		local okO, resO = pcall(Util_GetPlayerOwner, squad)
+		if not okO then return false end
+		owner = resO
+	end
+	if owner ~= nil and (LssAiIsHostileNpcPlayer(owner) or (allyTeam ~= nil and Player_GetTeam(owner) ~= allyTeam)) then
+		return false
+	end
+	if type(Squad_IsAnyConscious) == "function" then
+		local okCon, conscious = pcall(Squad_IsAnyConscious, squad)
+		if okCon and not conscious then
+			return true
+		end
+	end
+	local pos = LssAiSafePos(squad)
+	if pos ~= nil then
+		seenGids[gid] = true
+		pcall(FOW_RevealArea, pos.x, pos.z, radius, 1.6)
+	end
+	return true
+end
+
+local function LssAiUpdateAlliedMinionFow()
+	if type(FOW_RevealArea) ~= "function" then return end
+	local allyRef = type(World_GetPlayerAt) == "function" and World_GetPlayerAt(1) or nil
+	local allyTeam = allyRef ~= nil and Player_GetTeam(allyRef) or nil
+	local seenGids = {}
+
+	local tracked = Survive.data and Survive.data.lssTrackedFowSquads
+	if type(tracked) == "table" then
+		for gid, entry in pairs(tracked) do
+			local invalid = false
+			if type(Squad_IsValid) == "function" and type(gid) == "number" then
+				local okV, valid = pcall(Squad_IsValid, gid)
+				invalid = not okV or not valid
+			end
+			if invalid then
+				tracked[gid] = nil
+			else
+				local sq = type(entry) == "table" and entry.squad or nil
+				if type(Squad_FromWorldID) == "function" and type(gid) == "number" then
+					local okSq, liveSq = pcall(Squad_FromWorldID, gid)
+					if okSq and liveSq ~= nil then sq = liveSq end
+				end
+				local radius = type(entry) == "table" and entry.radius or 45
+				if not LssAiRevealAlliedSquadFow(sq, radius, seenGids, allyTeam, gid) then
+					tracked[gid] = nil
+				end
+			end
+		end
+	end
+
+	local function scanMinions(list)
+		if type(list) ~= "table" then return end
+		for _, entry in pairs(list) do
+			local u = type(entry) == "table" and (entry.hero or entry) or nil
+			if type(u) == "table" and type(u.minionList) == "table" then
+				for _, minion in pairs(u.minionList) do
+					if type(minion) == "table" and LssAiIsSpawned(minion.sgroup) then
+						for i = 1, SGroup_CountSpawned(minion.sgroup) do
+							LssAiRevealAlliedSquadFow(SGroup_GetSpawnedSquadAt(minion.sgroup, i), 35, seenGids, allyTeam)
+						end
+					end
+				end
+			end
+		end
+	end
+	scanMinions(Survive and Survive.players)
+	scanMinions(Survive and Survive.heroes)
+
+	if type(Player_GetSquads) == "function" and Survive and type(Survive.data) == "table" then
+		for _, npcKey in ipairs({ "allyNPC", "secondAllyNPC", "thirdAllyNPC" }) do
+			local npc = Survive.data[npcKey]
+			if npc ~= nil and not LssAiIsHostileNpcPlayer(npc) and
+				(allyTeam == nil or Player_GetTeam(npc) == allyTeam) then
+				local okSg, sg = pcall(Player_GetSquads, npc)
+				if okSg and LssAiIsSpawned(sg) then
+					for i = 1, SGroup_CountSpawned(sg) do
+						LssAiRevealAlliedSquadFow(SGroup_GetSpawnedSquadAt(sg, i), 35, seenGids, allyTeam)
+					end
+				end
+			end
+		end
+	end
+
+	if type(Player_GetSquads) == "function" and type(Squad_GetBlueprintName) == "function" and
+		type(World_GetPlayerAt) == "function" then
+		for idx = 1, 3 do
+			local p = World_GetPlayerAt(idx)
+			if p ~= nil and (allyTeam == nil or Player_GetTeam(p) == allyTeam) then
+				local okSg, sg = pcall(Player_GetSquads, p)
+				if okSg and LssAiIsSpawned(sg) then
+					for i = 1, SGroup_CountSpawned(sg) do
+						local sq = SGroup_GetSpawnedSquadAt(sg, i)
+						local okBp, bp = pcall(Squad_GetBlueprintName, sq)
+						if okBp and string.find(LssAiNormalizePath(bp), "necron_nightbringer", 1, true) then
+							LssAiRevealAlliedSquadFow(sq, 45, seenGids, allyTeam)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+local function LssAiEnsureAlliedMinionFow()
+	LssAiShareAlliedPlayerFow()
+	Survive.data = Survive.data or {}
+	if not Survive.data.lssMinionFowRuleStarted and
+		type(Rule_AddInterval) == "function" and type(FOW_RevealArea) == "function" then
+		Survive.data.lssMinionFowRuleStarted = true
+		Rule_AddInterval(LssAiUpdateAlliedMinionFow, 1)
+	end
+end
+
+Survive.Runtime = Survive.Runtime or {}
+Survive.Runtime.EnsureAlliedMinionFow = LssAiEnsureAlliedMinionFow
+if type(Survive.StartPlayers) == "function" then
+	local _stockStartPlayers = Survive.StartPlayers
+	function Survive.StartPlayers(...)
+		LssAiEnsureAlliedMinionFow()
+		return _stockStartPlayers(...)
+	end
+end
+
+local function LssAiEndangersVulnerableAlly(self, pos, radius, allies, downed)
+	if pos == nil or radius == nil or radius <= 0 then return false end
+	if allies == nil then
+		allies, downed = LssAiCollectFriendlyHeroes(self)
+	end
+	downed = downed or {}
+	local cprId = LssAiSafeAbilityId("ability\\core\\race_marine\\cpr")
+	for _, a in ipairs(allies) do
+		if a.unit ~= self and a.pos ~= nil and World_DistancePointToPoint(pos, a.pos) <= radius then
+			if a.unit ~= nil and LssAiIsSpawned(a.unit.sgroup) and SGroup_GetAvgHealth(a.unit.sgroup) < 0.35 then
+				return true
+			end
+			if a.unit ~= nil and type(a.unit.lssRevive) == "table" then
+				return true
+			end
+			if cprId ~= nil and a.squad ~= nil and type(Squad_IsDoingAbility) == "function" then
+				local ok, doing = pcall(Squad_IsDoingAbility, a.squad, cprId)
+				if ok and doing == true then return true end
+			end
+			for _, dn in ipairs(downed) do
+				if dn.pos ~= nil and World_DistancePointToPoint(a.pos, dn.pos) <= 10 then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function LssAiCollectOwnedKabooms(self)
+	local bombs = {}
+	if self.player == nil or type(Player_GetEntities) ~= "function" or
+		type(EGroup_CountSpawned) ~= "function" or type(EGroup_GetSpawnedEntityAt) ~= "function" or
+		type(Entity_GetBlueprintName) ~= "function" then
+		return bombs
+	end
+	local seen = {}
+	local players = { self.player }
+	local relTable = Survive and Survive.data and Survive.data.playerRelationshipTable
+	local relPlayer = type(relTable) == "table" and relTable[Player_GetID(self.player)] or nil
+	if relPlayer ~= nil and Player_GetID(relPlayer) ~= Player_GetID(self.player) then
+		table.insert(players, relPlayer)
+	end
+	for _, p in ipairs(players) do
+		local okEg, eg = pcall(Player_GetEntities, p)
+		if okEg and eg ~= nil then
+			for i = 1, EGroup_CountSpawned(eg) do
+				local ent = EGroup_GetSpawnedEntityAt(eg, i)
+				if ent ~= nil then
+					local eid = LssAiSafeEntityId(ent)
+					if eid ~= nil and not seen[eid] then
+						seen[eid] = true
+						local okBp, bp = pcall(Entity_GetBlueprintName, ent)
+						if okBp and orkKaboomBlueprints[LssAiNormalizePath(bp)] then
+							local pos = LssAiSafePos(ent)
+							if pos ~= nil then
+								table.insert(bombs, { entity = ent, pos = pos })
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return bombs
+end
+
+local function LssAiIsPriorityEnemySquad(squad)
+	if squad == nil or type(Entity_IsOfType) ~= "function" or type(Squad_EntityAt) ~= "function" then
+		return false
+	end
+	if type(Squad_Count) == "function" and Squad_Count(squad) <= 0 then return false end
+	local entity = Squad_EntityAt(squad, 0)
+	if entity == nil then return false end
+	for _, t in ipairs({ "vehicle", "hero", "boss", "superheavy" }) do
+		local ok, res = pcall(Entity_IsOfType, entity, t)
+		if ok and res == true then return true end
+	end
+	return false
+end
+
+local function LssAiTickDetonateExplosives(self, enemies, allies, downed)
+	if #enemies == 0 or type(Entity_Kill) ~= "function" then return false end
+	local bombs = LssAiCollectOwnedKabooms(self)
+	if #bombs == 0 then return false end
+	local detonated = false
+	for _, bomb in ipairs(bombs) do
+		if not LssAiEndangersVulnerableAlly(self, bomb.pos, 4.5, allies, downed) then
+			local inOuter, inInner, priorityOuter = 0, 0, 0
+			for _, e in ipairs(enemies) do
+				if e.pos ~= nil then
+					local d = World_DistancePointToPoint(bomb.pos, e.pos)
+					if d <= 9.5 then
+						inOuter = inOuter + 1
+						if d <= 4.5 then inInner = inInner + 1 end
+						if d <= 9.0 and LssAiIsPriorityEnemySquad(e.squad) then
+							priorityOuter = priorityOuter + 1
+						end
+					end
+				end
+			end
+			if inOuter >= 2 or inInner >= 1 or priorityOuter >= 1 then
+				pcall(Entity_Kill, bomb.entity)
+				detonated = true
+			end
+		end
+	end
+	return detonated
+end
+
+local function LssAiScanVictoryPoints(self, allies, enemies, role)
+	local contestedEnemyIds = {}
+	local capturable = {}
+	if role == "doppelganger" then
+		return contestedEnemyIds, capturable
+	end
+	if not (ScoreBoard and type(ScoreBoard.controlMultiplierPoints) == "table") then
+		return contestedEnemyIds, capturable
+	end
+	local ourTeam = Player_GetTeam(self.player)
+	local selfPos = LssAiSafePos(self.sgroup)
+	local claims = LssAiCaptureClaimsForTeam(self)
+
+	local validKeys = {}
+	for _, vp in ipairs(ScoreBoard.controlMultiplierPoints) do
+		if EGroup_CountSpawned(vp) > 0 then
+			local key = tostring(vp)
+			validKeys[key] = vp
+			local vpPos = LssAiSafePos(vp)
+			local owner = Util_GetPlayerOwner(vp)
+			if owner ~= nil and Player_GetTeam(owner) == ourTeam then
+				if vpPos ~= nil then
+					for _, e in ipairs(enemies) do
+						if e.pos ~= nil and World_DistancePointToPoint(vpPos, e.pos) <= 18 then
+							contestedEnemyIds[e.gid] = true
+						end
+					end
+				end
+			else
+				local wantPoint = (role ~= "wave_clone") or (owner ~= nil and Player_GetTeam(owner) ~= ourTeam)
+				if wantPoint and (role ~= "companion" or not LssAiOutnumbered(self, vpPos, allies, enemies, SGroup_GetAvgHealth(self.sgroup))) then
+					local dist = (selfPos and vpPos) and World_DistancePointToPoint(selfPos, vpPos) or 50
+					table.insert(capturable, { key = key, vp = vp, pos = vpPos, dist = dist })
+				end
+				if role == "wave_clone" and vpPos ~= nil then
+					for _, e in ipairs(enemies) do
+						if e.pos ~= nil and World_DistancePointToPoint(vpPos, e.pos) <= 18 then
+							contestedEnemyIds[e.gid] = true
+						end
+					end
+				end
+			end
+		end
+	end
+
+	for key, claimer in pairs(claims) do
+		if validKeys[key] == nil or LssAiIsUnitDeadOrKo(claimer) or claimer.lssCaptureKey ~= key then
+			claims[key] = nil
+		end
+	end
+	table.sort(capturable, function(a, b) return a.dist < b.dist end)
+	return contestedEnemyIds, capturable
+end
+
+local function LssAiHandleLowHpKite(self, hp, now, enemies, allies, role)
+	if self.lssRecovering and hp >= 0.35 then self.lssRecovering = nil end
+	local underAttack = SGroup_IsUnderAttack(self.sgroup, true, 4)
+	if self.lssRecovering and not underAttack and not SGroup_IsMoving(self.sgroup, ANY) then
+		if Util_GetActiveSquadCommand(self.sgroup) ~= SQUADSTATEID_Ability then
+			self.lssSuppressOffensive = true
+			Survive.Behavior.FireAbilities(self, {})
+			self.lssSuppressOffensive = false
+		end
+		return true
+	end
+	if hp >= 0.35 or not underAttack then
+		return self.lssRecovering
+	end
+	if hp >= 0.25 then
+		if role == "companion" and now >= (self.lssNextKiteAt or 0) then
+			local selfPos = LssAiSafePos(self.sgroup)
+			if selfPos ~= nil and LssAiCountNear(enemies, selfPos, 14) >= 1 then
+				local escapePos = LssAiRallyPoint(self, selfPos, allies, enemies, 10, 50, true)
+				if LssAiTryRetreatAbility(self, escapePos) then
+					self.lssNextKiteAt = now + 8
+					self.lssTacticalLockUntil = now + 2.0
+					return true
+				end
+			end
+		end
+		return self.lssRecovering
+	end
+	if now < (self.lssNextKiteAt or 0) then
+		return self.lssRecovering
+	end
+	local selfPos = LssAiSafePos(self.sgroup)
+	if selfPos == nil then return false end
+
+	local threatPos, bestD = nil, 999999
+	for _, e in ipairs(enemies) do
+		if e.pos ~= nil then
+			local d = World_DistancePointToPoint(selfPos, e.pos)
+			if d < bestD then
+				threatPos, bestD = e.pos, d
+			end
+		end
+	end
+	if threatPos == nil or bestD > 20 then return self.lssRecovering end
+
+	local dx = selfPos.x - threatPos.x
+	local dz = selfPos.z - threatPos.z
+	local len = math.sqrt(dx * dx + dz * dz)
+	if len < 0.01 then dx, dz, len = 1, 0, 1 end
+	dx, dz = (dx / len) * 14, (dz / len) * 14
+
+	local allyAnchor = nil
+	if role == "doppelganger" then
+		local ownerGroup = self.lssOwnerGroup or (type(self.owner) == "table" and self.owner.sgroup) or nil
+		if LssAiIsSpawned(ownerGroup) then
+			allyAnchor = LssAiSafePos(ownerGroup)
+		end
+	end
+	if allyAnchor == nil then
+		for _, a in ipairs(allies) do
+			if a.unit ~= self and a.pos ~= nil and SGroup_GetAvgHealth(a.unit.sgroup) >= 0.40 then
+				allyAnchor = a.pos
+				break
+			end
+		end
+	end
+	local destX = selfPos.x + dx
+	local destZ = selfPos.z + dz
+	if allyAnchor ~= nil then
+		local anchorX, anchorZ = allyAnchor.x - selfPos.x, allyAnchor.z - selfPos.z
+		local anchorDistance = math.sqrt(anchorX * anchorX + anchorZ * anchorZ)
+		if anchorDistance > 0 and anchorX * dx + anchorZ * dz > 0 then
+			destX = selfPos.x + 0.7 * dx + 4.2 * anchorX / anchorDistance
+			destZ = selfPos.z + 0.7 * dz + 4.2 * anchorZ / anchorDistance
+		end
+	end
+	LssAiReleaseCaptureClaim(self)
+	self.lssRecovering = role == "companion" or nil
+	self.lssNextKiteAt = now + 8
+	self.lssTacticalLockUntil = now + 3.0
+	if role == "companion" and LssAiTryRetreatAbility(self, LssAiRallyPoint(self, selfPos, allies, enemies, 4, 60, true)) then
+		return true
+	end
+	Cmd_Move(self.sgroup, Util_ScarPos(destX, destZ))
+	return true
+end
+
+local function LssAiHandleVictoryPoints(self, hp, now, enemies, capturable, role)
+	if role == "doppelganger" or #capturable == 0 or hp < ((role == "wave_clone") and 0.55 or 0.45) then
+		LssAiReleaseCaptureClaim(self)
+		return false
+	end
+
+	local selfPos = LssAiSafePos(self.sgroup)
+	local minEnemyDist = (role == "wave_clone") and 12 or 8
+	if selfPos ~= nil then
+		for _, e in ipairs(enemies) do
+			if e.pos ~= nil and World_DistancePointToPoint(selfPos, e.pos) <= minEnemyDist then
+				LssAiReleaseCaptureClaim(self)
+				return false
+			end
+		end
+	end
+
+	local stillCapturable = {}
+	for _, c in ipairs(capturable) do
+		stillCapturable[c.key] = c
+	end
+	if self.lssCaptureKey ~= nil and stillCapturable[self.lssCaptureKey] == nil then
+		LssAiReleaseCaptureClaim(self)
+	end
+
+	local claims = LssAiCaptureClaimsForTeam(self)
+	local chosen = self.lssCaptureKey and stillCapturable[self.lssCaptureKey] or nil
+	if chosen == nil then
+		for _, c in ipairs(capturable) do
+			if claims[c.key] == nil then
+				chosen = c
+				break
+			end
+		end
+	end
+	if chosen == nil then return false end
+
+	local continuing = self.lssCaptureKey == chosen.key
+	claims[chosen.key] = self
+	self.lssCaptureKey = chosen.key
+	self.lssCapturePoint = chosen.vp
+	self.lssTacticalLockUntil = now + 2.0
+
+	local activeCmd = Util_GetActiveSquadCommand(self.sgroup)
+	local moving = SGroup_IsMoving(self.sgroup, ANY)
+	if continuing and ((SQUADSTATEID_Capture ~= nil and activeCmd == SQUADSTATEID_Capture) or
+		(moving and activeCmd == SQUADSTATEID_Move)) then
+		return true
+	end
+	Cmd_MoveThenCapture(self.sgroup, chosen.vp)
+	return true
+end
+
+local function LssAiHandleCombatAndPositioning(self, now, allies, downed, enemies, contestedEnemyIds, role, hp)
+	local selfPos = LssAiSafePos(self.sgroup)
+	if role == "doppelganger" and selfPos ~= nil then
+		local ownerGroup = self.lssOwnerGroup or (type(self.owner) == "table" and self.owner.sgroup) or nil
+		if LssAiIsSpawned(ownerGroup) then
+			local ownerPos = LssAiSafePos(ownerGroup)
+			if ownerPos ~= nil and World_DistancePointToPoint(selfPos, ownerPos) > 38 then
+				self.lssTargetGid = nil
+				self.lssTacticalLockUntil = now + 2.0
+				Cmd_Move(self.sgroup, ownerPos)
+				return
+			end
+		end
+	end
+
+	if #enemies > 0 and selfPos ~= nil then
+		local bestEnemy, bestScore = nil, -999999
+		for _, e in ipairs(enemies) do
+			if e.pos ~= nil then
+				local d = World_DistancePointToPoint(selfPos, e.pos)
+				local score = 100 - math.min(d, 80)
+				if contestedEnemyIds[e.gid] then
+					score = score + 45
+				end
+				if (e.hp or 1.0) < 0.30 then
+					score = score + 30
+				end
+				for _, u in ipairs(downed) do
+					if u.pos ~= nil and World_DistancePointToPoint(u.pos, e.pos) <= 14 then
+						score = score + 60
+						break
+					end
+				end
+				for _, a in ipairs(allies) do
+					if a.unit ~= self and a.pos ~= nil and SGroup_GetAvgHealth(a.unit.sgroup) < 0.45 and
+						World_DistancePointToPoint(a.pos, e.pos) <= 14 then
+						score = score + 60
+						break
+					end
+				end
+				if score > bestScore and (role ~= "companion" or not LssAiOutnumbered(self, e.pos, allies, enemies, hp)) then
+					bestEnemy, bestScore = e, score
+				end
+			end
+		end
+		if bestEnemy ~= nil then
+			local shouldIssue = not SGroup_IsDoingAttack(self.sgroup, true, 3) or
+				self.lssTargetGid ~= bestEnemy.gid
+			if shouldIssue and (now - (self.lssLastAttackCmdAt or 0)) >= 1.5 then
+				self.lssTargetGid = bestEnemy.gid
+				self.lssLastAttackCmdAt = now
+				local dist = World_DistancePointToPoint(selfPos, bestEnemy.pos)
+				local sg = Util_CreateGroup("lss_ai_tgt_" .. tostring(self), bestEnemy.squad)
+				if dist <= 25 then
+					Cmd_Attack(self.sgroup, sg)
+				else
+					Cmd_AttackMove(self.sgroup, bestEnemy.pos)
+				end
+				if type(Util_GroupDelete) == "function" then
+					Util_GroupDelete(sg)
+				end
+			end
+			return
+		end
+		if role == "companion" then
+			-- Every engagement would send the hero into an unsupported crowd.
+			-- Replace any earlier advance, and give equipped protection a turn.
+			if Survive.Behavior.FireAbilities(self, { lssProtectionOnly = true }) then return true end
+			local rally = LssAiRallyPoint(self, selfPos, allies, enemies, 4)
+			if LssAiTryRetreatAbility(self, rally) then return true end
+			if not rally and LssAiOutnumbered(self, selfPos, allies, enemies, hp) then
+				local dx, dz = 0, 0
+				for _, e in ipairs(enemies) do
+					if e.pos and World_DistancePointToPoint(selfPos, e.pos) <= 18 then
+						dx, dz = dx + selfPos.x - e.pos.x, dz + selfPos.z - e.pos.z
+					end
+				end
+				local length = math.sqrt(dx * dx + dz * dz)
+				if length > 0.01 then
+					rally = Util_ScarPos(selfPos.x + dx * 14 / length, selfPos.z + dz * 14 / length)
+				end
+			end
+			local advancing = SGroup_IsMoving(self.sgroup, ANY) or SGroup_IsDoingAttack(self.sgroup, true, 3)
+			if (rally or advancing) and now >= (self.lssNextRegroupAt or 0) then
+				self.lssNextRegroupAt = now + 2
+				Cmd_Move(self.sgroup, rally or selfPos)
+			end
+			self.lssTargetGid = nil
+			return true
+		end
+	end
+
+	if selfPos ~= nil and not SGroup_IsMoving(self.sgroup, ANY) then
+		if role == "doppelganger" then
+			local ownerGroup = self.lssOwnerGroup or (type(self.owner) == "table" and self.owner.sgroup) or nil
+			local ownerPos = LssAiIsSpawned(ownerGroup) and LssAiSafePos(ownerGroup) or nil
+			if ownerPos ~= nil and World_DistancePointToPoint(selfPos, ownerPos) > 14 then
+				Cmd_Move(self.sgroup, ownerPos)
+			end
+			return
+		end
+		if role == "wave_clone" then
+			if Survive and type(Survive.Targeting) == "table" and type(Survive.Targeting.FindNearestEnemyInWorld) == "function" then
+				local farEnemy = Survive.Targeting.FindNearestEnemyInWorld(self, {})
+				if farEnemy and LssAiIsSpawned(farEnemy) then
+					local enemyPos = LssAiSafePos(farEnemy)
+					if enemyPos ~= nil and (now - (self.lssLastAttackCmdAt or 0)) >= 2.0 then
+						self.lssLastAttackCmdAt = now
+						Cmd_AttackMove(self.sgroup, enemyPos)
+						return
+					end
+				end
+			end
+		end
+		local anchor, bestD = nil, 999999
+		for _, a in ipairs(allies) do
+			if a.unit ~= self and a.pos ~= nil then
+				local d = World_DistancePointToPoint(selfPos, a.pos)
+				if (role == "companion" and a.human or role == "wave_clone") and d < bestD then
+					anchor, bestD = a.pos, d
+				end
+			end
+		end
+		if anchor ~= nil and bestD > 14 then
+			Cmd_Move(self.sgroup, anchor)
+		end
+	end
+end
+
+local LssAiTryEldarTeleportTactics, LssAiTryPersonalMobilityTactics, LssAiHasKaboomCapability
+
+local function LssAiTacticsTick(self, params)
+	local role = LssAiUnitRole(self)
+	if role == nil then return end
+	if LssAiIsUnitDeadOrKo(self) then
+		LssAiReleaseRevive(self)
+		LssAiReleaseCaptureClaim(self)
+		self.lssRecovering = nil
+		if type(self.lssGuardStance) == "table" then self.lssGuardStance.pending = nil end
+		return true
+	end
+	LssAiPatchWargearTable()
+	if not (Survive.data.lssAlliedFowShared and Survive.data.lssMinionFowRuleStarted) then
+		LssAiEnsureAlliedMinionFow()
+	end
+
+	local now = World_GetGameTime()
+	local hp = SGroup_GetAvgHealth(self.sgroup)
+	LssAiUpdateIncomingDps(self, hp, now)
+
+	local allies, downed = LssAiCollectFriendlyHeroes(self)
+	local enemies = LssAiCollectNearbyEnemies(self, 85)
+	if role == "companion" and LssAiHasKaboomCapability(self) then
+		LssAiTickDetonateExplosives(self, enemies, allies, downed)
+	end
+	local origin = LssAiSafePos(self.sgroup)
+	if role == "companion" and origin and LssAiCountNear(enemies, origin, 20) == 0 then
+		self.lssLastSafePos = origin
+	end
+	local activeAbility = role == "companion" and SQUADSTATEID_Ability ~= nil and
+		Util_GetActiveSquadCommand(self.sgroup) == SQUADSTATEID_Ability
+	if role == "companion" and type(Survive.Behavior.TryNecronAwakening) == "function" then
+		local safe = not activeAbility and hp >= 0.75 and #enemies == 0 and #downed == 0 and
+			not self.lssRevive and not self.lssCaptureKey
+		if Survive.Behavior.TryNecronAwakening(self, now, safe) then return true end
+	end
+	if self.lssTeleportWarmups then
+		-- The native RechargeTime clock starts on its first check. Start it
+		-- when the equipped hero enters play, before anyone needs rescuing.
+		for _, warmupAb in ipairs(self.lssTeleportWarmups) do
+			Survive.Requirement.Check(self, nil, warmupAb.requirements)
+		end
+		self.lssTeleportWarmups = nil
+	end
+	if activeAbility and now < (self.lssExtractionUntil or 0) then return true end
+	if role == "companion" and LssAiTryEldarTeleportTactics(self, hp, now, origin, allies, downed, enemies, activeAbility) then
+		return true
+	end
+	if role == "companion" and LssAiTryPersonalMobilityTactics(self, hp, now, origin, allies, downed, enemies, activeAbility) then
+		return true
+	end
+	local checkRetreatFirst = role == "companion" and self.lssRevive == nil
+	if checkRetreatFirst and LssAiHandleLowHpKite(self, hp, now, enemies, allies, role) then
+		return true
+	end
+	if LssAiHandleRevive(self, hp, now, downed, role) then
+		return true
+	end
+
+	if not checkRetreatFirst and LssAiHandleLowHpKite(self, hp, now, enemies, allies, role) then
+		return true
+	end
+
+	if activeAbility then return true end
+	if role == "companion" and origin and #enemies > 0 and not self.lssCaptureKey then
+		local urgent, lowest = nil, math.min(hp, 0.35)
+		for _, a in ipairs(allies) do
+			local allyHp = SGroup_GetAvgHealth(a.unit.sgroup)
+			if a.unit ~= self and a.pos and allyHp < lowest and World_DistancePointToPoint(origin, a.pos) <= 35 and
+				(SGroup_IsUnderAttack(a.unit.sgroup, true, 4) or LssAiCountNear(enemies, a.pos, 18) > 0) then
+				urgent, lowest = a, allyHp
+			end
+		end
+		if urgent and Survive.Behavior.FireAbilities(self, {lssSupportAlly = urgent}) then return true end
+	end
+	local contestedEnemyIds, capturable = LssAiScanVictoryPoints(self, allies, enemies, role)
+	if LssAiHandleVictoryPoints(self, hp, now, enemies, capturable, role) then
+		return true
+	end
+	if role == "companion" and not activeAbility and not self.lssRevive and
+		type(Survive.Behavior.TryGuardRetinueStance) == "function" then
+		if Survive.Behavior.TryGuardRetinueStance(self, now, enemies) then return true end
+	end
+
+	return LssAiHandleCombatAndPositioning(self, now, allies, downed, enemies, contestedEnemyIds, role, hp)
+end
+
+Survive = Survive or {}
+Survive.Behavior = Survive.Behavior or {}
+Survive.Behavior.LssCompanionTactics = {
+	["onInit"] = function(self, params)
+		LssAiPatchWargearTable()
+	end,
+	["idle"] = LssAiTacticsTick,
+	["moving"] = LssAiTacticsTick,
+	["combat"] = LssAiTacticsTick,
+}
+
+-- Native RunBehaviors dispatches every entry and ignores its return value.
+-- Resolve exclusive companion orders before any gear or fallback callback.
+if type(Survive.Behavior.RunBehaviors) == "function" then
+	local runBehaviors = Survive.Behavior.RunBehaviors
+	function Survive.Behavior.RunBehaviors(self)
+		local state = self.behavior.state
+		if LssAiUnitRole(self) ~= "companion" or not Survive.Behavior.LssCompanionTactics[state] then
+			return runBehaviors(self)
+		end
+		self.lssOrderedAbility = false
+		if LssAiTacticsTick(self) then return end
+		for _, behavior in pairs(self.behaviorList) do
+			if type(behavior) == "table" and type(behavior.name) == "string" and
+				behavior.name ~= "LssCompanionTactics" then
+				Survive.Behavior.Execute(self, behavior.name, behavior)
+				if self.lssOrderedAbility then return end
+			end
+		end
+	end
+end
+
+Survive.Behavior.ToggleAbilities = Survive.Behavior.ToggleAbilities or {}
+Survive.Behavior.ToggleAbilities.onInit = LssAiInitToggleBehaviors
+
+if type(Survive.Behavior.SearchAndDestroy) == "table" then
+	for _, stateName in ipairs({ "idle", "combat" }) do
+		local stockFn = Survive.Behavior.SearchAndDestroy[stateName]
+		if type(stockFn) == "function" then
+			Survive.Behavior.SearchAndDestroy[stateName] = function(self, params)
+				if LssAiIsManagedUnit(self) then
+					local now = World_GetGameTime()
+					if self.lssRevive ~= nil or (self.lssTacticalLockUntil ~= nil and now < self.lssTacticalLockUntil) then
+						return
+					end
+				end
+				return stockFn(self, params)
+			end
+		end
+	end
+end
+
+local function LssAiCollectEquippedWargear(self)
+	local dataWg = type(self) == "table" and type(self.data) == "table" and self.data.wargear or nil
+	local mockEq = type(self) == "table" and type(self.sgroup) == "table" and self.sgroup.equipped or nil
+	local sqId = type(self) == "table" and LssAiIsSpawned(self.sgroup) and
+		LssAiSafeSquadId(SGroup_GetSpawnedSquadAt(self.sgroup, 1)) or nil
+	if type(self) == "table" and self._lssEquippedWargear ~= nil and
+		self._lssEquippedWargearDataRef == dataWg and self._lssEquippedWargearMockRef == mockEq and
+		self._lssEquippedWargearSquadId == sqId then
+		return self._lssEquippedWargear
+	end
+	local items = {}
+	if type(dataWg) == "table" then
+		for _, v in pairs(dataWg) do
+			if type(v) == "string" and v ~= "" then
+				table.insert(items, string.lower(v))
+			end
+		end
+	end
+	if type(self) == "table" and LssAiIsSpawned(self.sgroup) and
+		type(SGroup_GetEquippedWargearCount) == "function" and type(SGroup_GetEquippedWargear) == "function" then
+		local okCnt, cnt = pcall(SGroup_GetEquippedWargearCount, self.sgroup)
+		if okCnt and type(cnt) == "number" and cnt > 0 then
+			for i = 1, cnt do
+				local okWg, wg = pcall(SGroup_GetEquippedWargear, self.sgroup, i)
+				if okWg and type(wg) == "string" and wg ~= "" then
+					table.insert(items, string.lower(wg))
+				end
+			end
+		end
+	end
+	if type(self) == "table" and (sqId ~= nil or #items > 0) then
+		self._lssEquippedWargear = items
+		self._lssEquippedWargearDataRef = dataWg
+		self._lssEquippedWargearMockRef = mockEq
+		self._lssEquippedWargearSquadId = sqId
+	end
+	return items
+end
+
+LssAiHasKaboomCapability = function(self)
+	if type(self) ~= "table" then return false end
+	if self._lssCanPlantKaboom == true then return true end
+	local abList = type(self.data) == "table" and self.data.abilities or nil
+	local dataWg = type(self.data) == "table" and self.data.wargear or nil
+	local mockEq = type(self.sgroup) == "table" and self.sgroup.equipped or nil
+	if self._lssCanPlantKaboom == false and self._lssKaboomCheckedAb == abList and
+		self._lssKaboomCheckedWg == dataWg and self._lssKaboomCheckedMockEq == mockEq then
+		return false
+	end
+	local hasKaboom = false
+	if type(abList) == "table" then
+		for _, ab in ipairs(abList) do
+			if type(ab) == "table" and (ab.lssMaxPlantedBombs ~= nil or
+				(type(ab.name) == "string" and string.find(string.lower(ab.name), "kaboom", 1, true) ~= nil)) then
+				hasKaboom = true
+				break
+			end
+		end
+	end
+	if not hasKaboom then
+		local eq = LssAiCollectEquippedWargear(self)
+		for _, item in ipairs(eq) do
+			if string.find(item, "kaboom", 1, true) ~= nil then
+				hasKaboom = true
+				break
+			end
+		end
+	end
+	self._lssCanPlantKaboom = hasKaboom
+	self._lssKaboomCheckedAb = abList
+	self._lssKaboomCheckedWg = dataWg
+	self._lssKaboomCheckedMockEq = mockEq
+	return hasKaboom
+end
+
+local function LssAiHasWargear(equipped, needle)
+	if type(needle) ~= "string" or needle == "" then return false end
+	local needleLower = string.lower(needle)
+	for _, item in ipairs(equipped) do
+		if string.find(item, needleLower, 1, true) ~= nil then
+			return true
+		end
+	end
+	return false
+end
+
+local function LssAiWargearGatesPass(self, ability)
+	if type(ability) ~= "table" then return true end
+	if ability.lssRequireAnyWargear == nil and ability.lssForbidAnyWargear == nil then
+		return true
+	end
+	local equipped = LssAiCollectEquippedWargear(self)
+	if type(ability.lssRequireAnyWargear) == "table" then
+		local matched = false
+		for _, req in ipairs(ability.lssRequireAnyWargear) do
+			if LssAiHasWargear(equipped, req) then
+				matched = true
+				break
+			end
+		end
+		if not matched then return false end
+	end
+	if type(ability.lssForbidAnyWargear) == "table" then
+		for _, forbid in ipairs(ability.lssForbidAnyWargear) do
+			if LssAiHasWargear(equipped, forbid) then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+local function LssAiReadLiveSimVar(self, varName)
+	local id = familyManager and familyManager.sim_variable and familyManager.sim_variable[varName]
+	if id == nil then return 0 end
+	local entityVal = nil
+	if LssAiIsSpawned(self.sgroup) then
+		local sq = SGroup_GetSpawnedSquadAt(self.sgroup, 1)
+		if sq ~= nil then
+			if type(Entity_GetSimVariable) == "function" and type(Squad_EntityAt) == "function" and
+				(type(Squad_Count) ~= "function" or Squad_Count(sq) > 0) then
+				local entity = Squad_EntityAt(sq, 0)
+				if entity ~= nil then
+					local ok, val = pcall(Entity_GetSimVariable, entity, id)
+					if ok and type(val) == "number" then
+						if val ~= 0 then return val end
+						entityVal = val
+					end
+				end
+			end
+			if type(Squad_GetSimVariable) == "function" then
+				local okSq, valSq = pcall(Squad_GetSimVariable, sq, id)
+				if okSq and type(valSq) == "number" and valSq ~= 0 then
+					return valSq
+				end
+			end
+		end
+	end
+	if type(self.GetSimVariable) == "function" then
+		local ok, val = pcall(self.GetSimVariable, self, id)
+		if ok and type(val) == "number" and (entityVal == nil or val ~= 0) then
+			return val
+		end
+	end
+	return entityVal or 0
+end
+
+local function LssAiHasSpawnedDoppelganger(self)
+	if LssAiReadLiveSimVar(self, "doppelganger_alive") >= 1 then
+		return true
+	end
+	if type(self) == "table" and type(self.minionList) == "table" then
+		for _, m in pairs(self.minionList) do
+			if type(m) == "table" and m.summonedDoppelganger == true and LssAiIsSpawned(m.sgroup) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function LssAiSimVarGatesPass(self, ability)
+	if type(ability.lssSimVarMin) == "table" then
+		for k, minV in pairs(ability.lssSimVarMin) do
+			if LssAiReadLiveSimVar(self, k) < minV then
+				return false
+			end
+		end
+	end
+	if type(ability.lssSimVarMax) == "table" then
+		for k, maxV in pairs(ability.lssSimVarMax) do
+			if LssAiReadLiveSimVar(self, k) > maxV then
+				return false
+			end
+		end
+	end
+	if type(ability.lssSimVarEq) == "table" then
+		for k, eqV in pairs(ability.lssSimVarEq) do
+			if LssAiReadLiveSimVar(self, k) ~= eqV then
+				return false
+			end
+		end
+	end
+	if type(ability.lssSimVarNeq) == "table" then
+		for k, neqV in pairs(ability.lssSimVarNeq) do
+			if LssAiReadLiveSimVar(self, k) == neqV then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+local function LssAiStateGatesPass(self, ability)
+	if ability.lssRequireAwakened ~= nil and (type(self.lssAwakening) ~= "table" or
+		type(self.lssAwakening.done) ~= "table" or self.lssAwakening.done[ability.lssRequireAwakened] ~= true) then
+		return false
+	end
+	if ability.lssMinEnemiesNear ~= nil and ability.lssEnemiesNearRadius ~= nil then
+		local origin = LssAiSafePos(self.sgroup)
+		if origin == nil then return false end
+		local enemies = LssAiCollectNearbyEnemies(self, ability.lssEnemiesNearRadius)
+		local closeOk = ability.lssCloseContactRadius ~= nil and LssAiCountNear(enemies, origin, ability.lssCloseContactRadius) >= 1
+		if #enemies < ability.lssMinEnemiesNear and not closeOk then
+			return false
+		end
+	end
+	if ability.lssRequireDoppelgangerMinion == true and not LssAiHasSpawnedDoppelganger(self) then
+		return false
+	end
+	if ability.lssOncePerMatchKey ~= nil and type(self.lssCastOnce) == "table" and
+		self.lssCastOnce[ability.lssOncePerMatchKey] == true then
+		return false
+	end
+	if ability.lssRequireAfterKey ~= nil and (type(self.lssCastOnce) ~= "table" or
+		self.lssCastOnce[ability.lssRequireAfterKey] ~= true) then
+		return false
+	end
+	if ability.lssMaxPlantedBombs ~= nil then
+		local bombs = LssAiCollectOwnedKabooms(self)
+		if #bombs >= ability.lssMaxPlantedBombs then
+			return false
+		end
+		local origin = LssAiSafePos(self.sgroup)
+		if origin ~= nil then
+			local minSpacing = ability.lssBombMinSpacing or 7
+			for _, b in ipairs(bombs) do
+				if World_DistancePointToPoint(origin, b.pos) < minSpacing then
+					return false
+				end
+			end
+			if ability.lssBombMaxEnemyDist ~= nil and #LssAiCollectNearbyEnemies(self, ability.lssBombMaxEnemyDist) == 0 then
+				return false
+			end
+		end
+	end
+	if ability.lssAlternateKey ~= nil and ability.lssAlternatePhase ~= nil then
+		local curPhase = (type(self.lssAltPhase) == "table" and self.lssAltPhase[ability.lssAlternateKey]) or 0
+		if curPhase ~= ability.lssAlternatePhase then
+			return false
+		end
+	end
+	return true
+end
+
+local function LssAiMarkAbilityCast(self, ability)
+	if LssAiUnitRole(self) == "companion" then self.lssOrderedAbility = true end
+	if ability.lssOncePerMatchKey ~= nil then
+		self.lssCastOnce = self.lssCastOnce or {}
+		self.lssCastOnce[ability.lssOncePerMatchKey] = true
+	end
+	if ability.lssAlternateKey ~= nil then
+		self.lssAltPhase = self.lssAltPhase or {}
+		local curPhase = self.lssAltPhase[ability.lssAlternateKey] or 0
+		self.lssAltPhase[ability.lssAlternateKey] = (curPhase == 0) and 1 or 0
+	end
+end
+
+local function LssAiFindTeleportAbility(self, groupOnly)
+	if type(self.data) ~= "table" or type(self.data.abilities) ~= "table" then return nil end
+	for _, ab in ipairs(self.data.abilities) do
+		if type(ab) == "table" then
+			local id = LssAiSafeAbilityId(ab.blueprint)
+			local meta = id ~= nil and eldarTeleportMeta[id] or nil
+			if meta ~= nil and (not groupOnly or meta.isGroup == true) and
+				LssAiWargearGatesPass(self, ab) and LssAiSimVarGatesPass(self, ab) and LssAiStateGatesPass(self, ab) then
+				return ab, id, meta
+			end
+		end
+	end
+	return nil
+end
+
+local function LssAiTeleportEffectiveCooldown(ab)
+	if type(ab) == "table" and type(ab.requirements) == "table" then
+		for _, req in ipairs(ab.requirements) do
+			if type(req) == "table" and req.name == "RechargeTime" and type(req.min) == "number" then
+				return req.min
+			end
+		end
+	end
+	return 15
+end
+
+local function LssAiAllyRevivingTarget(allyEntry, downed, cprId)
+	if type(allyEntry) ~= "table" or allyEntry.unit == nil then return false, nil end
+	local rev = allyEntry.unit.lssRevive
+	local isRev = type(rev) == "table" or
+		(cprId ~= nil and allyEntry.squad ~= nil and type(Squad_IsDoingAbility) == "function" and
+			select(2, pcall(Squad_IsDoingAbility, allyEntry.squad, cprId)) == true)
+	local bestDn, bestDist = nil, 10.001
+	if type(rev) == "table" and rev.gid ~= nil then
+		for _, dn in ipairs(downed) do
+			if dn.gid == rev.gid then
+				bestDn = dn
+				break
+			end
+		end
+	end
+	if allyEntry.pos ~= nil then
+		for _, dn in ipairs(downed) do
+			if dn.pos ~= nil then
+				local d = World_DistancePointToPoint(allyEntry.pos, dn.pos)
+				if d <= 10 then
+					isRev = true
+					if bestDn == nil and d < bestDist then
+						bestDn, bestDist = dn, d
+					end
+				end
+			end
+		end
+	end
+	return isRev, bestDn
+end
+
+local function LssAiSafeTeleportSpotNear(origin, targetPos, enemies, minClearance, maxFromTarget)
+	if origin == nil or targetPos == nil then return nil end
+	local halfW = type(World_GetWidth) == "function" and (World_GetWidth() * 0.42) or nil
+	local halfL = type(World_GetLength) == "function" and (World_GetLength() * 0.42) or nil
+	local best, bestClear = nil, minClearance - 0.001
+	local function checkCandidate(pos)
+		if (halfW ~= nil and math.abs(pos.x) > halfW) or (halfL ~= nil and math.abs(pos.z) > halfL) then
+			return
+		end
+		if World_DistancePointToPoint(origin, pos) > 125 then return end
+		local nearestEnemy = 999999
+		for _, e in ipairs(enemies) do
+			if e.pos ~= nil then
+				local ed = World_DistancePointToPoint(pos, e.pos)
+				if ed < nearestEnemy then nearestEnemy = ed end
+			end
+		end
+		if nearestEnemy >= minClearance and nearestEnemy > bestClear then
+			best, bestClear = pos, nearestEnemy
+		end
+	end
+	checkCandidate(targetPos)
+	local radii = { 5 }
+	local outer = math.min(11, maxFromTarget or 11)
+	if outer > 5 then table.insert(radii, outer) end
+	for _, r in ipairs(radii) do
+		for _, angleDeg in ipairs({ 0, 45, 90, 135, 180, 225, 270, 315 }) do
+			local rad = math.rad(angleDeg)
+			checkCandidate(Util_ScarPos(targetPos.x + math.cos(rad) * r, targetPos.z + math.sin(rad) * r))
+		end
+	end
+	return best
+end
+
+local function LssAiPickRescueDownedTarget(self, origin, allies, downed, enemies, cprId, minDist)
+	local best, bestPri, bestDist = nil, 99, 999999
+	for _, dn in ipairs(downed) do
+		if dn.pos ~= nil then
+			local d = World_DistancePointToPoint(origin, dn.pos)
+			if d > minDist and d <= 125 then
+				local peacefulRevive = false
+				local nearEnemies = LssAiCountNear(enemies, dn.pos, 16)
+				if nearEnemies < 2 then
+					for _, a in ipairs(allies) do
+						if a.unit ~= self and a.unit ~= nil and LssAiIsSpawned(a.unit.sgroup) and
+							SGroup_GetAvgHealth(a.unit.sgroup) >= 0.55 then
+							local isRev, revDn = LssAiAllyRevivingTarget(a, downed, cprId)
+							if isRev and revDn == dn then
+								peacefulRevive = true
+								break
+							end
+						end
+					end
+				end
+				if not peacefulRevive then
+					local pri = dn.unit ~= nil and 1 or 2
+					if pri < bestPri or (pri == bestPri and d < bestDist) then
+						best, bestPri, bestDist = dn, pri, d
+					end
+				end
+			end
+		end
+	end
+	return best
+end
+
+LssAiTryEldarTeleportTactics = function(self, hp, now, origin, allies, downed, enemies, activeAbility)
+	if not self.lssHasTeleportRune or origin == nil then return false end
+	if activeAbility and self.lssRevive == nil then return false end
+	local function doCast(dest, groupOnly, personalOnly)
+		if dest == nil then return false end
+		if Survive.Behavior.FireAbilities(self, {
+			abilityBehavior = "nonCombat",
+			lssExtraction = dest,
+			lssExtractionGroupOnly = groupOnly,
+			lssExtractionPersonalOnly = personalOnly,
+		}) then
+			LssAiReleaseCaptureClaim(self)
+			if self.lssRevive ~= nil then LssAiReleaseRevive(self) end
+			self.lssExtractionUntil = now + (self.lssLastTeleportCastLock or 2.2)
+			return true
+		end
+		return false
+	end
+
+	local groupAb, groupId = LssAiFindTeleportAbility(self, true)
+	local hasGroupTp = groupAb ~= nil
+	local cprId = LssAiSafeAbilityId("ability\\core\\race_marine\\cpr")
+
+	-- Priority 1: Group rescue of a threatened revive or endangered downed ally inside 14m.
+	if hasGroupTp and #downed > 0 then
+		for _, dn in ipairs(downed) do
+			if dn.pos ~= nil and World_DistancePointToPoint(origin, dn.pos) <= 14 then
+				local anotherReviving = false
+				local extractAllThree = false
+				for _, a in ipairs(allies) do
+					if a.unit ~= self and a.unit ~= nil and LssAiIsSpawned(a.unit.sgroup) then
+						local isRev, revDn = LssAiAllyRevivingTarget(a, downed, cprId)
+						if isRev and revDn == dn then
+							anotherReviving = true
+							if a.pos ~= nil and World_DistancePointToPoint(origin, a.pos) <= 14 and
+								(LssAiCountNear(enemies, dn.pos, 16) >= 2 or SGroup_GetAvgHealth(a.unit.sgroup) < 0.55 or hp < 0.45) then
+								extractAllThree = true
+							end
+							break
+						end
+					end
+				end
+				if extractAllThree then
+					local rally = LssAiRallyPoint(self, origin, allies, enemies, 24, 95, true)
+					if doCast(rally, true, false) then return true end
+				elseif not anotherReviving then
+					local nearDowned = LssAiCountNear(enemies, dn.pos, 16)
+					local needExtract = (self.lssRevive == nil and (nearDowned >= 1 or hp < 0.55)) or
+						(self.lssRevive ~= nil and (nearDowned >= 2 or hp < 0.45))
+					if needExtract then
+						local rally = LssAiRallyPoint(self, origin, allies, enemies, 24, 95, true)
+						if doCast(rally, true, false) then return true end
+					end
+				end
+			end
+		end
+	end
+
+	-- Priority 2: Team extraction of an endangered standing ally inside 15m.
+	if hasGroupTp and not activeAbility and self.lssRevive == nil and (#downed == 0 or hp < 0.25) and #enemies >= 2 then
+		for _, a in ipairs(allies) do
+			if a.unit ~= self and a.pos and World_DistancePointToPoint(origin, a.pos) <= 15 and
+				LssAiCountNear(enemies, a.pos, 18) >= (SGroup_GetAvgHealth(a.unit.sgroup) < 0.50 and 2 or 3) then
+				local rally = LssAiRallyPoint(self, origin, allies, enemies, 20, 60, false)
+				if doCast(rally, true, false) then return true end
+				break
+			end
+		end
+	end
+
+	-- Priority 3: Survival self-escape & kiting across all Eldar teleport forms.
+	if (not activeAbility and self.lssRevive == nil) or (self.lssRevive ~= nil and hp < 0.30) then
+		local near14 = LssAiCountNear(enemies, origin, 14)
+		local selfDanger = (hp < 0.45 and near14 >= 1) or
+			(hp < 0.65 and LssAiOutnumbered(self, origin, allies, enemies, hp) and LssAiCountNear(enemies, origin, 12) >= 2) or
+			(hp < 0.30 and SGroup_IsUnderAttack(self.sgroup, true, 4)) or
+			(#downed > 0 and hp < 0.70 and near14 >= 2)
+		if selfDanger then
+			local personalOnly = false
+			if hp >= 0.25 then
+				for _, a in ipairs(allies) do
+					if a.unit ~= self and a.pos and World_DistancePointToPoint(origin, a.pos) <= 15 and
+						a.unit ~= nil and LssAiIsSpawned(a.unit.sgroup) and SGroup_GetAvgHealth(a.unit.sgroup) >= 0.65 then
+						local isRev, revDn = LssAiAllyRevivingTarget(a, downed, cprId)
+						if isRev and (revDn == nil or revDn.pos == nil or
+							World_DistancePointToPoint(origin, revDn.pos) > 14 or LssAiCountNear(enemies, revDn.pos, 16) < 2) then
+							personalOnly = true
+							break
+						end
+					end
+				end
+			end
+			local rally = LssAiRallyPoint(self, origin, allies, enemies, 18, 95, true)
+			if doCast(rally, false, personalOnly) then return true end
+		end
+	end
+
+	-- Priority 4: Tactical blink to a distant downed ally (instant clear-body revive or 2-step corpse extraction).
+	if not activeAbility and self.lssRevive == nil and #downed > 0 and hp >= 0.50 then
+		local dn = LssAiPickRescueDownedTarget(self, origin, allies, downed, enemies, cprId, 22)
+		if dn ~= nil then
+			local nearDowned = LssAiCountNear(enemies, dn.pos, 16)
+			if nearDowned == 0 then
+				local land = LssAiSafeTeleportSpotNear(origin, dn.pos, enemies, 12, 5)
+				if doCast(land, false, false) then return true end
+			elseif hasGroupTp and hp >= 0.65 and nearDowned >= 1 and nearDowned <= 4 and
+				LssAiTeleportEffectiveCooldown(groupAb) <= 6 then
+				local squad = SGroup_GetRandomSpawnedSquad(self.sgroup)
+				local cost = (squad ~= nil and groupId ~= nil) and Misc_GetAbilityEnergyCost(groupId, squad) or 15
+				if SGroup_GetEnergy(self.sgroup) >= cost * 2 then
+					local land = LssAiSafeTeleportSpotNear(origin, dn.pos, enemies, 7, 11)
+					if doCast(land, true, false) then return true end
+				end
+			end
+		end
+	end
+
+	return false
+end
+
+LssAiTryPersonalMobilityTactics = function(self, hp, now, origin, allies, downed, enemies, activeAbility)
+	if origin == nil or self.lssHasTeleportRune then return false end
+	if activeAbility and not (self.lssRevive ~= nil and hp < 0.30) then return false end
+
+	-- M1: Survival escape & outnumbered disengage across Ork/Warboss/SM/Chaos/Tau/Necron/IG mobility abilities.
+	if self.lssRevive == nil or hp < 0.30 then
+		local near14 = LssAiCountNear(enemies, origin, 14)
+		local danger = (hp < 0.45 and near14 >= 1) or
+			(hp < 0.60 and LssAiOutnumbered(self, origin, allies, enemies, hp) and LssAiCountNear(enemies, origin, 12) >= 2) or
+			(#downed > 0 and hp < 0.60 and near14 >= 2)
+		if danger then
+			local rally = LssAiRallyPoint(self, origin, allies, enemies, 12, 70, true)
+			if rally ~= nil and Survive.Behavior.FireAbilities(self, {
+				abilityBehavior = "lssRetreat",
+				lssRetreatPosition = rally,
+				lssMobilityEscape = true,
+			}) then
+				LssAiReleaseCaptureClaim(self)
+				if self.lssRevive ~= nil then LssAiReleaseRevive(self) end
+				self.lssTacticalLockUntil = now + 2.0
+				return true
+			end
+		end
+	end
+
+	-- M2: Fast jump/blink toward a clear distant downed ally to revive them sooner.
+	if not activeAbility and self.lssRevive == nil and #downed > 0 and hp >= 0.50 then
+		local cprId = LssAiSafeAbilityId("ability\\core\\race_marine\\cpr")
+		local dn = LssAiPickRescueDownedTarget(self, origin, allies, downed, enemies, cprId, 20)
+		if dn ~= nil and LssAiCountNear(enemies, dn.pos, 16) == 0 then
+			local land = LssAiSafeTeleportSpotNear(origin, dn.pos, enemies, 12, 5)
+			if land ~= nil and Survive.Behavior.FireAbilities(self, {
+				abilityBehavior = "lssRetreat",
+				lssRetreatPosition = land,
+				lssMobilityRescue = true,
+			}) then
+				LssAiReleaseCaptureClaim(self)
+				self.lssTacticalLockUntil = now + 2.0
+				return true
+			end
+		end
+	end
+
+	return false
+end
+
+if type(Survive.Behavior.FireToggleAbilities) == "function" then
+	local _stockFireToggleAbilities = Survive.Behavior.FireToggleAbilities
+	function Survive.Behavior.FireToggleAbilities(self, params, currentState)
+		if not LssAiIsManagedUnit(self) then
+			return _stockFireToggleAbilities(self, params, currentState)
+		end
+		if type(params) ~= "table" or type(params.toggleAbilities) ~= "table" or not LssAiIsSpawned(self.sgroup) then
+			return
+		end
+		local hp = SGroup_GetAvgHealth(self.sgroup)
+		local companion = LssAiUnitRole(self) == "companion"
+		local squad = SGroup_GetRandomSpawnedSquad(self.sgroup)
+		for _, v in pairs(params.toggleAbilities) do
+			if type(v) == "table" then
+				local abilityId = LssAiSafeAbilityId(v.blueprint)
+				if abilityId ~= nil then
+					local gatesOk = LssAiSimVarGatesPass(self, v) and LssAiWargearGatesPass(self, v) and LssAiStateGatesPass(self, v)
+					local isOn = (self[v.id] == true)
+					if not isOn then
+						local hpOk = (v.lssHealthMax == nil or hp <= v.lssHealthMax) and
+							(v.lssMinHealth == nil or hp >= v.lssMinHealth)
+						if v.toggleOn == currentState and gatesOk and hpOk and
+							(not companion or SGroup_GetEnergy(self.sgroup) >= Misc_GetAbilityEnergyCost(abilityId, squad)) and
+							Survive.Requirement.Check(self, nil, v.requirements) then
+							Cmd_Ability(self.sgroup, abilityId, nil, not companion)
+							self[v.id] = true
+							LssAiMarkAbilityCast(self, v)
+							if companion then return end
+						end
+					elseif v.toggleOn ~= currentState or not gatesOk or (v.lssToggleOffHp ~= nil and hp >= v.lssToggleOffHp) then
+						Cmd_Ability(self.sgroup, abilityId, nil, not companion)
+						self[v.id] = false
+						if companion then
+							self.lssOrderedAbility = true
+							return
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+if type(Survive.Behavior.FireAbilities) == "function" then
+	local _stockFireAbilities = Survive.Behavior.FireAbilities
+	local function LssAiMobilityEscapePos(self, abilityId, rally)
+		local origin = LssAiSafePos(self.sgroup)
+		local spec = retreatMobilitySpec[abilityId]
+		if origin == nil or rally == nil or spec == nil then return nil end
+		local maxDist = spec.max
+		local rule = type(LssCompanionAbilityTargetRule) == "function" and LssCompanionAbilityTargetRule(abilityId) or nil
+		if rule and rule.range then
+			maxDist = math.min(maxDist, rule.range)
+		end
+		local minDist = math.max(spec.min or 8, (rule and rule.minRange) or 0)
+		if maxDist < minDist then return nil end
+		local dist = World_DistancePointToPoint(origin, rally)
+		if dist < minDist then return nil end
+		local dest = rally
+		if dist > maxDist then
+			local step = maxDist - 1
+			if step < minDist then step = maxDist end
+			local t = step / dist
+			dest = Util_ScarPos(origin.x + (rally.x - origin.x) * t, origin.z + (rally.z - origin.z) * t)
+		end
+		local enemies = LssAiCollectNearbyEnemies(self, 85)
+		if LssAiCountNear(enemies, dest, 12) > 0 then return nil end
+		return dest
+	end
+	local function commandTarget(self, abilityId, target)
+		local rule = type(LssCompanionAbilityTargetRule) == "function" and LssCompanionAbilityTargetRule(abilityId)
+		local pos = LssAiSafePos(target)
+		local heavyRadius = LssAiHeavyAoERadius(abilityId)
+		if heavyRadius ~= nil and LssAiEndangersVulnerableAlly(self, pos, heavyRadius) then
+			return nil
+		end
+		if not rule then return target end
+		if rule.minRange or rule.range then
+			local origin = LssAiSafePos(self.sgroup)
+			if not origin or not pos then return nil end
+			local d = World_DistancePointToPoint(origin, pos)
+			if (rule.minRange and d < rule.minRange) or (rule.range and d > rule.range) then return nil end
+		end
+		if rule.target == "position" then return pos end
+		return target
+	end
+	local function companionTarget(self, abilityId, targetSpec, extraction, isRetreat)
+		if eldarTeleportMeta[abilityId] ~= nil then
+			if LssAiHasWargear(LssAiCollectEquippedWargear(self), "teleportation_rune") then
+				return extraction
+			end
+			return nil
+		end
+		local selectTarget = Survive.Targeting[targetSpec.name]
+		local target = type(selectTarget) == "function" and selectTarget(self, targetSpec)
+		if target and not isRetreat and gapClosers[abilityId] then
+			local pos, origin = LssAiSafePos(target), LssAiSafePos(self.sgroup)
+			if not pos or not origin or World_DistancePointToPoint(origin, pos) > 65 then return nil end
+			local enemies = LssAiCollectNearbyEnemies(self, 85)
+			if #enemies >= 2 and LssAiOutnumbered(self, pos, LssAiCollectFriendlyHeroes(self), enemies, SGroup_GetAvgHealth(self.sgroup)) then
+				return nil
+			end
+		end
+		return target
+	end
+	function Survive.Behavior.FireAbilities(self, params)
+		if not LssAiIsManagedUnit(self) then
+			return _stockFireAbilities(self, params)
+		end
+		if type(self.data) ~= "table" or type(self.data.abilities) ~= "table" or not LssAiIsSpawned(self.sgroup) then
+			return false
+		end
+		local squad = SGroup_GetRandomSpawnedSquad(self.sgroup)
+		local hp = SGroup_GetAvgHealth(self.sgroup)
+		local companion = LssAiUnitRole(self) == "companion"
+		local passOrder = (hp < 0.45) and { true, false } or { false }
+		for _, wantDefFirst in ipairs(passOrder) do
+			for _, v in pairs(self.data.abilities) do
+				if type(v) == "table" then
+					local abilityId = LssAiSafeAbilityId(v.blueprint)
+					local teleportMeta = companion and abilityId ~= nil and eldarTeleportMeta[abilityId] or nil
+					local extraction = teleportMeta ~= nil
+					local extractionGroupOk = (not params.lssExtractionGroupOnly) or (teleportMeta and teleportMeta.isGroup == true)
+					local extractionPersonalOk = (not params.lssExtractionPersonalOnly) or (teleportMeta and teleportMeta.isGroup ~= true)
+					local mobSpec = companion and abilityId ~= nil and retreatMobilitySpec[abilityId] or nil
+					local mobilityEscape = mobSpec ~= nil and (
+						(params.lssMobilityRescue == true and mobSpec.rescueOk == true) or
+						(params.lssMobilityRescue ~= true and (hp < 0.35 or params.lssMobilityEscape == true))
+					)
+					local retreat = companion and (
+						(v.abilityBehavior == "lssRetreat" and params.lssMobilityRescue ~= true) or
+						(params.lssRetreatPosition ~= nil and mobilityEscape)
+					)
+					local allySupport = v.lssAllyHealthMax ~= nil or (companion and abilityId ~= nil and
+						(abilityId == holofieldId or abilityId == fieldTriageId))
+					local isDef = (v.lssDefensive == true) or (companion and abilityId ~= nil and abilityId == holofieldId) or
+						(params.lssSupportAlly ~= nil and allySupport) or extraction or retreat
+					local matchPass = (hp >= 0.45) or (wantDefFirst == isDef)
+					local supOk = (not self.lssSuppressOffensive) or isDef
+					local hpOk = retreat or ((v.lssHealthMax == nil or hp <= v.lssHealthMax) and
+						(v.lssMinHealth == nil or hp >= v.lssMinHealth))
+					local behaviorOk = retreat or (not v.abilityBehavior) or (v.abilityBehavior == params.abilityBehavior)
+					if (extraction == (params.lssExtraction ~= nil)) and (not extraction or (extractionGroupOk and extractionPersonalOk)) and
+						(retreat == (params.lssRetreatPosition ~= nil)) and
+						(not params.lssProtectionOnly or isDef) and (not params.lssSupportAlly or allySupport) and
+						matchPass and supOk and hpOk and LssAiSimVarGatesPass(self, v) and
+						LssAiWargearGatesPass(self, v) and LssAiStateGatesPass(self, v) and behaviorOk then
+						if abilityId ~= nil then
+							-- Wargear entries are shared. Energy modifiers belong to the caster.
+							local cost = (not companion and v.energyCost) or Misc_GetAbilityEnergyCost(abilityId, squad)
+							if not companion then v.energyCost = cost end
+							if SGroup_GetEnergy(self.sgroup) >= cost then
+								if retreat or type(v.target) == "table" then
+									local target
+									if retreat then
+										if v.abilityBehavior == "lssRetreat" then
+											target = params.lssRetreatPosition
+										else
+											target = LssAiMobilityEscapePos(self, abilityId, params.lssRetreatPosition)
+										end
+									elseif params.lssSupportAlly and v.target.name == "FindAlly" and v.target.which == "MostDamaged" then
+										local ally = params.lssSupportAlly
+										local origin = LssAiSafePos(self.sgroup)
+										if origin and World_DistancePointToPoint(origin, ally.pos) <= (v.target.distance or 30) then
+											target = ally.unit.sgroup
+										end
+									elseif companion then
+										target = companionTarget(self, abilityId, v.target, params.lssExtraction, retreat)
+									else
+										local selectTarget = Survive.Targeting[v.target.name]
+										if type(selectTarget) == "function" then target = selectTarget(self, v.target) end
+									end
+									if target and scartype(target) == ST_SGROUP and not LssAiIsSpawned(target) then target = nil end
+									if target and scartype(target) == ST_EGROUP and EGroup_CountSpawned(target) == 0 then target = nil end
+									if target and params.lssSupportAlly and (scartype(target) ~= ST_SGROUP or
+										LssAiSafeSquadId(SGroup_GetSpawnedSquadAt(target, 1)) ~= params.lssSupportAlly.gid) then target = nil end
+									local allyHpOk = true
+									local allyHpMax = v.lssAllyHealthMax or (companion and abilityId == fieldTriageId and 0.72)
+									if target and allyHpMax and scartype(target) == ST_SGROUP and LssAiIsSpawned(target) then
+										allyHpOk = SGroup_GetAvgHealth(target) <= allyHpMax
+									end
+									local cloneBlocked = false
+									if self.summonedDoppelganger == true and type(Squad_GetBlueprintName) == "function" and
+										((type(v.name) == "string" and string.find(string.lower(v.name), "doppelganger", 1, true)) or
+										 (type(v.target) == "table" and v.target.name == "GetDoppelgangerTarget")) then
+										local targetSq = nil
+										if scartype(target) == ST_SQUAD then
+											targetSq = target
+										elseif scartype(target) == ST_ENTITY and type(Entity_GetSquad) == "function" then
+											targetSq = Entity_GetSquad(target)
+										elseif scartype(target) == ST_SGROUP and SGroup_CountSpawned(target) > 0 then
+											targetSq = SGroup_GetRandomSpawnedSquad(target)
+										end
+										if targetSq ~= nil then
+											local okBp, bp = pcall(Squad_GetBlueprintName, targetSq)
+											if okBp and type(bp) == "string" and string.find(string.lower(bp), "chaos_sorcerer_hero", 1, true) then
+												cloneBlocked = true
+											end
+										end
+									end
+									local orderTarget = target
+									if companion and target then orderTarget = commandTarget(self, abilityId, target) end
+									if not cloneBlocked and orderTarget and allyHpOk and Survive.Requirement.Check(self, target, v.requirements) then
+										Cmd_Ability(self.sgroup, abilityId, orderTarget)
+										LssAiMarkAbilityCast(self, v)
+										if teleportMeta ~= nil then
+											self.lssLastTeleportCastLock = teleportMeta.castLock
+										end
+										self.behavior.stateWaitTime = v.waitTime or 1
+										return true
+									end
+								elseif Survive.Requirement.Check(self, nil, v.requirements) then
+									Cmd_Ability(self.sgroup, abilityId)
+									LssAiMarkAbilityCast(self, v)
+									self.behavior.stateWaitTime = v.waitTime or 1
+									return true
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+		if not params.lssProtectionOnly and not params.lssExtraction and not params.lssRetreatPosition and not params.lssSupportAlly then
+			self.behavior.stateWaitTime = World_GetRand(1, 4)
+		end
+		return false
+	end
+end
+
+local function LssAiSameRule(a, b)
+	if a == b then return true end
+	if type(a) ~= "table" or type(b) ~= "table" then return false end
+	for k, v in pairs(a) do
+		if not LssAiSameRule(v, b[k]) then return false end
+	end
+	for k in pairs(b) do
+		if a[k] == nil then return false end
+	end
+	return true
+end
+
+local function LssAiCopyAbility(ab)
+	local copy = {}
+	for k, v in pairs(ab) do copy[k] = v end
+	if type(ab.requirements) == "table" then
+		copy.requirements = {}
+		for k, req in pairs(ab.requirements) do
+			if type(req) == "table" then
+				local fields = {}
+				-- Native RechargeTime writes id and initialUse on this record.
+				for name, value in pairs(req) do fields[name] = value end
+				copy.requirements[k] = fields
+			else
+				copy.requirements[k] = req
+			end
+		end
+	end
+	return copy
+end
+
+local function LssAiDeduplicateAbilities(unit)
+	if type(unit.data) ~= "table" or type(unit.data.abilities) ~= "table" then return end
+	local seen = {}
+	local out = {}
+	local companion = LssAiUnitRole(unit) == "companion"
+	local sources = unit.lssAbilitySources or {}
+	local kept = {}
+	for _, ab in ipairs(unit.data.abilities) do
+		if type(ab) == "table" then
+			local source = sources[ab] or ab
+			local key = source.blueprint or source.name or source
+			local prior = seen[key]
+			local duplicate = prior ~= nil and not companion
+			if companion and prior then
+				for _, rule in ipairs(prior) do
+					if LssAiSameRule(source, rule) then duplicate = true; break end
+				end
+			end
+			if not duplicate then
+				seen[key] = prior or {}
+				table.insert(seen[key], source)
+				local record = ab
+				if companion then
+					if not sources[ab] then record = LssAiCopyAbility(source) end
+					kept[record] = source
+				end
+				table.insert(out, record)
+			end
+		end
+	end
+	if companion then unit.lssAbilitySources = kept end
+	unit.data.abilities = out
+end
+
+-- Both games merge the blueprint and spawn behavior lists in SetBehaviors.
+-- Filter the assembled list before its callbacks initialize or its rule starts.
+if type(Survive.Behavior.InitBehavior) == "function" then
+	local initBehavior = Survive.Behavior.InitBehavior
+	function Survive.Behavior.InitBehavior(self, delay, interval)
+		local role = LssAiUnitRole(self)
+		if role then
+			local filtered = { {name = "LssCompanionTactics"} }
+			local seen = { ["LssCompanionTactics:"] = true }
+			for _, b in ipairs(type(self.behaviorList) == "table" and self.behaviorList or {}) do
+				if type(b) == "table" and type(b.name) == "string" then
+					local name = b.name
+					local key = name .. ":" .. (b.abilityBehavior or "")
+					local companionMovement = role == "companion" and (name == "Protector" or name == "SearchAndDestroy")
+					local companionDetonate = role == "companion" and name == "DetonateExplosives"
+					if companionDetonate then self._lssCanPlantKaboom = true end
+					local minionMovement = role == "doppelganger" and
+						(name == "SelfPreservation" or name == "SearchAndDestroy" or name == "CaptureThenDestroy")
+					if not seen[key] and name ~= "ReviveUnconscious" and not companionDetonate and
+						not companionMovement and not minionMovement then
+						seen[key] = true
+						table.insert(filtered, b)
+					end
+				end
+			end
+			self.behaviorList = filtered
+		end
+		return initBehavior(self, delay, interval)
+	end
+end
+
+if type(Survive.Unit) == "table" then
+	if type(Survive.Unit.SetBehaviors) == "function" then
+		local setBehaviors = Survive.Unit.SetBehaviors
+		function Survive.Unit:SetBehaviors(behaviors)
+			if behaviors == nil and not (type(self.data.behaviorList) == "table" and self.data.behaviorList[1]) and
+				LssAiIsManagedUnit(self) then behaviors = {} end
+			return setBehaviors(self, behaviors)
+		end
+	end
+
+	if type(Survive.Unit.AddWargearData) == "function" then
+		local _stockAddWargearData = Survive.Unit.AddWargearData
+		function Survive.Unit:AddWargearData()
+			self._lssEquippedWargear = nil
+			self._lssKaboomCheckedAb = nil
+			if self._lssCanPlantKaboom == false then self._lssCanPlantKaboom = nil end
+			LssAiPatchWargearTable()
+			_stockAddWargearData(self)
+			if LssAiIsManagedUnit(self) and type(self.data) == "table" and type(self.data.abilities) == "table" then
+				if LssAiUnitRole(self) == "companion" and LssAiIsSpawned(self.sgroup) and
+					type(Squad_GetBlueprintName) == "function" then
+					local sq = SGroup_GetRandomSpawnedSquad(self.sgroup)
+					local okBp, sqBp = pcall(Squad_GetBlueprintName, sq)
+					local normBp = okBp and LssAiNormalizePath(sqBp) or ""
+					if normBp ~= "" and string.find(normBp, "mekboy_hero", 1, true) then
+						local repairId = LssAiSafeAbilityId("ability\\core\\race_ork\\survive\\repair")
+						if repairId ~= nil then
+							local hasRepair = false
+							for _, ab in ipairs(self.data.abilities) do
+								if type(ab) == "table" and ab.blueprint == repairId then
+									hasRepair = true
+									break
+								end
+							end
+							if not hasRepair then
+								table.insert(self.data.abilities, {
+									name = "ability\\core\\race_ork\\survive\\repair",
+									blueprint = repairId,
+									lssDefensive = true,
+									lssAllyHealthMax = 0.85,
+									lssSimVarMax = { unit_is_stunned = 0, upgrade_menu = 0 },
+									target = {
+										name = "FindAllyVehicle",
+										distance = 20,
+										includeBuildings = true,
+										returnEntity = true,
+										maxHealth = 0.85,
+									},
+									requirements = {
+										{ name = "RechargeTime", min = 5, max = 10 },
+										{ name = "Chance", percent = 0.90 },
+									},
+								})
+							end
+						end
+					elseif normBp ~= "" and string.find(normBp, "race_tau\\survive\\commander_hero", 1, true) then
+						local function injectMobility(bpPath, minLoad, maxLoad, forbidWg)
+							local id = LssAiSafeAbilityId(bpPath)
+							if id == nil then return end
+							for _, ab in ipairs(self.data.abilities) do
+								if type(ab) == "table" and ab.blueprint == id then return end
+							end
+							table.insert(self.data.abilities, {
+								name = bpPath,
+								blueprint = id,
+								abilityBehavior = "lssMobility",
+								lssDefensive = true,
+								lssSimVarMin = minLoad and { ls_tau_load_meter = minLoad } or nil,
+								lssSimVarMax = maxLoad and { ls_tau_load_meter = maxLoad } or nil,
+								lssForbidAnyWargear = forbidWg,
+								target = { name = "LssRetreatPosition" },
+								requirements = { { name = "RechargeTime", min = 6, max = 6, initialUse = true } },
+							})
+						end
+						if LssAiSafeAbilityId("ability\\core\\race_tau\\survive\\jump_cheap") ~= nil then
+							injectMobility("ability\\core\\race_tau\\survive\\jump_light", 4, nil, nil)
+							injectMobility("ability\\core\\race_tau\\survive\\jump_cheap", 3, 3, nil)
+							injectMobility("ability\\core\\race_tau\\survive\\jump", 2, 2, nil)
+							injectMobility("ability\\core\\race_tau\\survive\\jump_heavy", 1, 1, nil)
+						else
+							injectMobility("ability\\core\\race_tau\\survive\\jump", nil, nil,
+								{ "crisis_xv813_agile", "shield_iridium_plated" })
+						end
+					end
+				end
+				LssAiDeduplicateAbilities(self)
+				if LssAiUnitRole(self) == "companion" then
+					local eq = LssAiCollectEquippedWargear(self)
+					local cdScale = 1.0
+					if LssAiHasWargear(eq, "command_decoy") then cdScale = cdScale * 0.8 end
+					if LssAiHasWargear(eq, "melee_recharge") then cdScale = cdScale * 0.9 end
+					self.lssHasTeleportRune = nil
+					self.lssTeleportWarmup = nil
+					self.lssTeleportWarmups = nil
+					for _, ab in ipairs(self.data.abilities) do
+						if type(ab) == "table" and eldarTeleportMeta[ab.blueprint] ~= nil then
+							if cdScale < 1.0 and not ab.lssCdScaled and type(ab.requirements) == "table" then
+								ab.lssCdScaled = true
+								for _, req in ipairs(ab.requirements) do
+									if type(req) == "table" and req.name == "RechargeTime" and type(req.min) == "number" then
+										req.min = math.max(3.5, req.min * cdScale)
+										req.max = math.max(req.min, (req.max or req.min) * cdScale)
+									end
+								end
+							end
+							self.lssHasTeleportRune = true
+							self.lssTeleportWarmup = self.lssTeleportWarmup or ab
+							self.lssTeleportWarmups = self.lssTeleportWarmups or {}
+							table.insert(self.lssTeleportWarmups, ab)
+						end
+					end
+				end
+				local toggleParams = nil
+				if type(self.behaviorList) == "table" then
+					for _, b in pairs(self.behaviorList) do
+						if type(b) == "table" and b.name == "ToggleAbilities" then
+							toggleParams = b
+							break
+						end
+					end
+				end
+				if toggleParams == nil then
+					for _, ab in pairs(self.data.abilities) do
+						if type(ab) == "table" and ab.abilityBehavior == "toggle" then
+							toggleParams = { name = "ToggleAbilities", abilityBehavior = "toggle" }
+							self:AddBehavior(toggleParams)
+							break
+						end
+					end
+				end
+				if toggleParams ~= nil then
+					LssAiInitToggleBehaviors(self, toggleParams)
+				end
+			end
+		end
+	end
+end
+
+LssAiPatchWargearTable()

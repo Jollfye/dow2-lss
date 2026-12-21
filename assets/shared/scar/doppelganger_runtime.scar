@@ -1,0 +1,373 @@
+if _G.LssDoppelgangerRuntimeInstalled then return end
+_G.LssDoppelgangerRuntimeInstalled = true
+
+local kUnsafeDoppelgangerBehaviors = {
+	["SelfPreservation"] = true,
+	["SearchAndDestroy"] = true,
+	["ReviveUnconscious"] = true,
+	["CaptureThenDestroy"] = true,
+}
+
+local kDecoratorByName = {
+	["apothecary Doppelganger"] = "wargear\\wargear\\core\\race_chaos\\accessories\\decorator_anti_infantry_ranged",
+	["force commander Doppelganger"] = "wargear\\wargear\\core\\race_chaos\\accessories\\decorator_anti_infantry_melee",
+	["zoanthrope Doppelganger"] = "wargear\\wargear\\core\\race_chaos\\accessories\\decorator_anti_infantry_ranged_2",
+	["wraithlord Doppelganger"] = "wargear\\wargear\\core\\race_chaos\\accessories\\decorator_anti_infantry_melee",
+	["Lictor Hero Doppelganger"] = "wargear\\wargear\\core\\race_chaos\\accessories\\decorator_anti_infantry_melee",
+	["Warboss Hero Doppelganger"] = "wargear\\wargear\\core\\race_chaos\\accessories\\decorator_anti_infantry_melee",
+	["Terminator Hero Doppelganger"] = "wargear\\wargear\\core\\race_chaos\\accessories\\decorator_anti_infantry_ranged_2",
+	["Chaos Lord Doppelganger"] = "wargear\\wargear\\core\\race_chaos\\accessories\\decorator_anti_everything_melee",
+}
+
+local kNightbringerTimeoutWargear = "wargear\\wargear\\core\\nightbringer_timeout"
+
+local function LssDoppelHasWargear(list, needle)
+	if type(list) ~= "table" or type(needle) ~= "string" then return false end
+	local lowerNeedle = string.lower(needle)
+	for _, entry in ipairs(list) do
+		if type(entry) == "string" and string.find(string.lower(entry), lowerNeedle, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function LssDoppelMatchesBlueprint(needle, ...)
+	local lowerNeedle = string.lower(needle)
+	for i = 1, select("#", ...) do
+		local value = select(i, ...)
+		if type(value) == "string" and string.find(string.lower(value), lowerNeedle, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function LssDoppelSafeSquadId(squad)
+	if squad == nil then return nil end
+	if type(Squad_GetGameID) ~= "function" then return squad end
+	local ok, gid = pcall(Squad_GetGameID, squad)
+	if not ok or gid == nil then return nil end
+	if type(Squad_IsValid) == "function" then
+		local okV, valid = pcall(Squad_IsValid, gid)
+		if not okV or not valid then return nil end
+	end
+	return gid
+end
+
+local function LssDoppelSafeEntityId(entity)
+	if entity == nil then return nil end
+	if type(Entity_GetGameID) ~= "function" then return entity end
+	local ok, eid = pcall(Entity_GetGameID, entity)
+	if not ok or eid == nil then return nil end
+	if type(Entity_IsValid) == "function" then
+		local okV, valid = pcall(Entity_IsValid, eid)
+		if not okV or not valid then return nil end
+	end
+	return eid
+end
+
+local function LssDoppelFirstEntity(obj)
+	if obj == nil then return nil, nil end
+	local kind = scartype(obj)
+	if kind == ST_ENTITY then
+		if LssDoppelSafeEntityId(obj) == nil then
+			return nil, nil
+		end
+		local okSq, sq = pcall(Entity_GetSquad, obj)
+		return obj, okSq and sq or nil
+	elseif kind == ST_SQUAD then
+		if LssDoppelSafeSquadId(obj) == nil then
+			return nil, nil
+		end
+		local okC, cnt = pcall(Squad_Count, obj)
+		if not okC or not cnt or cnt <= 0 then return nil, obj end
+		return Squad_EntityAt(obj, 0), obj
+	elseif kind == ST_SGROUP then
+		if SGroup_CountSpawned(obj) <= 0 then return nil, nil end
+		local sq = SGroup_GetRandomSpawnedSquad(obj)
+		if sq == nil or Squad_Count(sq) <= 0 then return nil, sq end
+		return Squad_EntityAt(sq, 0), sq
+	end
+	return nil, nil
+end
+
+local function LssDoppelLookupPlayerHero(player)
+	if player == nil or not (Survive and type(Survive.players) == "table") then return nil end
+	local pid = Player_GetID(player)
+	for _, p in pairs(Survive.players) do
+		if type(p) == "table" and p.id == pid and type(p.hero) == "table" then
+			return p.hero
+		end
+	end
+	return nil
+end
+
+local function LssDoppelIsHeroUnit(unit, targetBp)
+	if type(unit) == "table" then
+		if unit.doppelganger == true then return true end
+		if Survive and type(Survive.players) == "table" then
+			for _, p in pairs(Survive.players) do
+				if type(p) == "table" and p.hero == unit then
+					return true
+				end
+			end
+		end
+	end
+	if type(targetBp) == "string" and string.find(string.lower(targetBp), "_hero", 1, true) then
+		return true
+	end
+	return false
+end
+
+local function LssDoppelSanitizeData(unitData)
+	if type(unitData.behaviorList) == "table" then
+		local cleanBeh = {}
+		for _, b in ipairs(unitData.behaviorList) do
+			if type(b) == "table" and b.name ~= nil and not kUnsafeDoppelgangerBehaviors[b.name] then
+				table.insert(cleanBeh, b)
+			end
+		end
+		unitData.behaviorList = cleanBeh
+	else
+		unitData.behaviorList = {}
+	end
+	if type(unitData.abilities) == "table" then
+		local seen = {}
+		local cleanAb = {}
+		for _, ab in ipairs(unitData.abilities) do
+			if type(ab) == "table" then
+				local key = tostring(ab.blueprint or ab.name or ab)
+				if not seen[key] then
+					seen[key] = true
+					table.insert(cleanAb, ab)
+				end
+			end
+		end
+		unitData.abilities = cleanAb
+	end
+end
+
+function Survive_SummonDoppelganger(caster, target, enhancedAttributes)
+	if caster == nil or not (Survive and type(Survive.Unit) == "table") then return false end
+	target = target or caster
+
+	local casterEnt = select(1, LssDoppelFirstEntity(caster))
+	local targetEnt, targetSq = LssDoppelFirstEntity(target)
+	if casterEnt == nil or targetEnt == nil then return false end
+
+	local entities = (Survive.assets and Survive.assets.entities) or {}
+	local casterUnit = entities[Entity_GetGameID(casterEnt)] or LssDoppelLookupPlayerHero(Util_GetPlayerOwner(casterEnt))
+	if casterUnit == nil then return false end
+
+	local casterOwner = Util_GetPlayerOwner(casterEnt)
+	if casterOwner == nil then return false end
+	local relTable = Survive.data and Survive.data.playerRelationshipTable
+	local player = (type(relTable) == "table" and relTable[Player_GetID(casterOwner)]) or casterOwner
+	if player == nil then return false end
+
+	local targetUnit = entities[Entity_GetGameID(targetEnt)]
+	local targetBp = nil
+	if type(targetUnit) == "table" and type(targetUnit.data) == "table" then
+		targetBp = targetUnit.data.blueprintString or (type(targetUnit.data.sbp) == "string" and targetUnit.data.sbp) or nil
+	end
+	if (type(targetBp) ~= "string" or targetBp == "") and targetSq ~= nil and type(Squad_GetBlueprintName) == "function" then
+		local okBp, sqBp = pcall(Squad_GetBlueprintName, targetSq)
+		if okBp and type(sqBp) == "string" then
+			targetBp = sqBp
+		end
+	end
+
+	if casterUnit.summonedDoppelganger == true and type(targetBp) == "string" and
+		string.find(string.lower(targetBp), "chaos_sorcerer_hero", 1, true) then
+		return false
+	end
+
+	local targetData = type(targetUnit) == "table" and targetUnit.data or nil
+	if type(targetData) ~= "table" then
+		if type(targetBp) ~= "string" or targetBp == "" then return false end
+		targetData = {
+			name = targetBp,
+			sbp = targetBp,
+			wargear = {},
+			abilities = {},
+			behaviorList = {},
+		}
+	end
+	if targetData.sbp == nil then return false end
+
+	local position = Util_GetRandomPosition(casterEnt, 4, 2)
+	local unit = Survive.Unit:GetPlayerUnit(player, targetData)
+	if type(unit) ~= "table" or type(unit.data) ~= "table" then return false end
+
+	if unit.data.locName ~= nil and type(Loc_FormatText) == "function" then
+		local okLoc, formatted = pcall(Loc_FormatText, 9120364, unit.data.locName, 9120361)
+		if okLoc and formatted ~= nil then
+			unit.data.locName = formatted
+		end
+	end
+	unit.data.name = tostring(unit.data.name or targetBp or "Unit") .. " Doppelganger"
+	unit.data.minionID = "Doppelganger"
+	unit.data.Doppleganger_NoBadge = 1
+	unit.data.points = -1
+
+	if casterUnit.player ~= nil and unit.player ~= nil and Survive.data and
+		Player_GetID(casterUnit.player) ~= Player_GetID(unit.player) and
+		(Survive.data.jerkNPC == nil or Player_GetID(unit.player) ~= Player_GetID(Survive.data.jerkNPC)) then
+		pcall(function()
+			local casterColour = Player_GetTeamColourName(casterUnit.player)
+			if casterColour ~= nil then
+				unit:SetTeamColour(casterColour)
+			end
+		end)
+	end
+
+	LssDoppelSanitizeData(unit.data)
+	unit.summonedDoppelganger = true
+	unit.lssDoppelgangerCanRevive = LssDoppelIsHeroUnit(targetUnit, targetBp)
+	unit.lssOwnerUnit = casterUnit
+	unit.lssOwnerGroup = casterUnit.sgroup
+
+	if type(unit.data.sbp) == "string" then
+		unit.data.blueprintString = unit.data.sbp
+		local okSbp, bpId = pcall(Util_GetSquadBlueprintID, unit.data.blueprintString)
+		if not okSbp or bpId == nil then return false end
+		unit.data.sbp = bpId
+	end
+	if unit.data.sbp == nil then return false end
+
+	casterUnit:RegisterMinion(unit)
+
+	local behaviors = {
+		{ name = "Protector", friend = casterUnit.sgroup, distance = 35, friendName = casterUnit.data and casterUnit.data.name or "" },
+		{ name = "NonCombatAbilities", abilityBehavior = "nonCombat" },
+		{ name = "CombatAbilities" },
+	}
+	unit:Spawn(position, behaviors)
+
+	pcall(Util_SetAnimatorAction, unit.sgroup, "abilities\\Chaos\\warp_rift")
+	if type(unit.SetUnconscious) == "function" then
+		pcall(unit.SetUnconscious, unit, false)
+	end
+	if type(Survive_SetAttributeKills) == "function" then
+		pcall(Survive_SetAttributeKills, casterEnt, unit.sgroup, true)
+	end
+
+	if enhancedAttributes then
+		if not (type(targetUnit) == "table" and targetUnit.doppelganger) and type(unit.ApplyAttributes) == "function" then
+			pcall(unit.ApplyAttributes, unit, enhancedAttributes)
+		end
+		pcall(unit.EquipWargear, unit, { "wargear\\wargear\\core\\race_chaos\\accessories\\nimbus" })
+	else
+		pcall(unit.EquipWargear, unit, { "wargear\\wargear\\core\\race_chaos\\accessories\\nimbus_minor" })
+	end
+	local isFs = (_G.LssFsMissionOverlayInstalled == true or _G.LssFsMissionRuntimeInstalled == true)
+	if isFs then
+		pcall(unit.EquipWargear, unit, { "wargear\\wargear\\core\\race_chaos\\accessories\\doppleganger" })
+	end
+	if LssDoppelMatchesBlueprint("necron_nightbringer", targetBp, unit.data.blueprintString) and
+		not LssDoppelHasWargear(unit.data.wargear, "nightbringer_timeout") then
+		pcall(unit.EquipWargear, unit, { kNightbringerTimeoutWargear })
+	end
+
+	local simVar = familyManager and familyManager.sim_variable and familyManager.sim_variable.doppelganger_alive
+	if simVar ~= nil and type(casterUnit.IncrementSimVariable) == "function" then
+		casterUnit:IncrementSimVariable(simVar, 1)
+		if type(Survive_RegisterMinionDeathEvent) == "function" then
+			Survive_RegisterMinionDeathEvent(casterUnit.sgroup, casterUnit, unit.sgroup, unit, simVar)
+		end
+	end
+	if Survive.data and Survive.data.enemyNPC ~= nil and Player_GetID(player) == Player_GetID(Survive.data.enemyNPC) and
+		WaveManager and type(WaveManager.RegisterUnit) == "function" then
+		WaveManager:RegisterUnit(unit)
+	end
+
+	local extraDecorator = (not isFs) and kDecoratorByName[unit.data.name] or nil
+	if extraDecorator ~= nil then
+		pcall(unit.EquipWargear, unit, { extraDecorator })
+	end
+	return false
+end
+
+if Survive and type(Survive.Targeting) == "table" and type(Survive.Targeting.GetDoppelgangerTarget) == "function" then
+	local _stockGetDoppel = Survive.Targeting.GetDoppelgangerTarget
+	function Survive.Targeting.GetDoppelgangerTarget(self, params)
+		local ok, enemies = pcall(Survive.Targeting.GetAllNearbyEnemies, self, params)
+		if not ok then
+			return _stockGetDoppel(self, params)
+		end
+		if not enemies then return false end
+		local entities = (Survive.assets and Survive.assets.entities) or {}
+		local bestSquad = nil
+		local bestScore = -999999
+		local hasIsOfType = (type(Entity_IsOfType) == "function")
+		local allowAdvanced = (params and params.advanced == true) or false
+		for i = 1, SGroup_CountSpawned(enemies) do
+			local squad = SGroup_GetSpawnedSquadAt(enemies, i)
+			if squad ~= nil and Squad_Count(squad) > 0 then
+				local entity = Squad_EntityAt(squad, 0)
+				if entity ~= nil then
+					local skip = false
+					if hasIsOfType and (Entity_IsOfType(entity, "superheavy") or Entity_IsOfType(entity, "cannot_copy")) then
+						skip = true
+					end
+					if not skip and not allowAdvanced and hasIsOfType and
+						(Entity_IsOfType(entity, "hero") or Entity_IsOfType(entity, "vehicle")) then
+						skip = true
+					end
+					local bp = nil
+					if type(Squad_GetBlueprintName) == "function" then
+						local okBp, rawBp = pcall(Squad_GetBlueprintName, squad)
+						if okBp and type(rawBp) == "string" then
+							bp = rawBp
+						end
+					end
+					if not skip and self and self.summonedDoppelganger == true and type(bp) == "string" and
+						string.find(string.lower(bp), "chaos_sorcerer_hero", 1, true) then
+						skip = true
+					end
+					if not skip then
+						local registeredUnit = entities[Entity_GetGameID(entity)]
+						local hasBp = type(bp) == "string" and bp ~= ""
+						if registeredUnit ~= nil or hasBp then
+							local score = 0
+							local isHero = (hasIsOfType and Entity_IsOfType(entity, "hero")) or
+								(type(registeredUnit) == "table" and registeredUnit.doppelganger == true)
+							if isHero then
+								score = score + 12000
+							elseif hasIsOfType and (Entity_IsOfType(entity, "vehicle") or Entity_IsOfType(entity, "monster")) then
+								score = score + 6000
+							elseif hasIsOfType and (Entity_IsOfType(entity, "commander") or Entity_IsOfType(entity, "heavy_infantry")) then
+								score = score + 2500
+							end
+							if type(registeredUnit) == "table" and type(registeredUnit.data) == "table" and
+								type(registeredUnit.data.points) == "number" and registeredUnit.data.points > 0 then
+								score = score + registeredUnit.data.points * 15
+							end
+							if type(Squad_GetHealthMax) == "function" then
+								local okMax, maxHp = pcall(Squad_GetHealthMax, squad)
+								if okMax and type(maxHp) == "number" and maxHp > 0 then
+									score = score + math.min(maxHp, 5000) * 0.5
+								end
+							end
+							if type(Squad_GetHealth) == "function" then
+								local okHp, hp = pcall(Squad_GetHealth, squad)
+								if okHp and type(hp) == "number" and hp > 0 then
+									score = score + hp * 200
+								end
+							end
+							if score > bestScore then
+								bestSquad = squad
+								bestScore = score
+							end
+						end
+					end
+				end
+			end
+		end
+		if type(Util_GroupDelete) == "function" then
+			Util_GroupDelete(enemies)
+		end
+		return bestSquad or false
+	end
+end

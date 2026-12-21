@@ -1,0 +1,5 @@
+out/
+CMakeUserPresets.json
+.idea/
+**/__pycache__/
+*.pyc

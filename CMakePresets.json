@@ -1,0 +1,98 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "mingw-x86-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "toolchainFile": "${sourceDir}/cmake/mingw-x86.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": true
+      }
+    },
+    {
+      "name": "mingw-x86-tests",
+      "displayName": "Current public regression tests",
+      "description": "Offline native CTests (GoogleTest, Allure, embedded Lua 5.1) with zero game-derived inputs.",
+      "inherits": "mingw-x86-base",
+      "cacheVariables": {
+        "LSS_TESTS_ONLY": true
+      }
+    },
+    {
+      "name": "mingw-x86",
+      "displayName": "Standalone launcher and unified runtime",
+      "description": "Builds LSS.dll (and LssLauncher.exe when LSS_LAUNCHER_RESOURCE_DIR is set); requires generated Retribution inputs.",
+      "inherits": "mingw-x86-base",
+      "cacheVariables": {
+        "LSS_TESTS_ONLY": false,
+        "LSS_GAME_PROFILE_DIR": "${sourceDir}/out/generated-inputs/game_state",
+        "LSS_LOADOUT_HEADER_DIR": "${sourceDir}/out/generated-inputs/mission_loadout"
+      }
+    },
+    {
+      "name": "mingw-x86-lssfs",
+      "displayName": "Final Stand add-on launcher and runtime",
+      "description": "Builds LSSFS.dll (and LssFsLauncher.exe when LSSFS_LAUNCHER_RESOURCE_DIR is set); requires generated Final Stand inputs.",
+      "inherits": "mingw-x86",
+      "cacheVariables": {
+        "LSSFS_ONLY": true
+      }
+    },
+    {
+      "name": "mingw-x86-development",
+      "displayName": "Standalone launcher with development profile",
+      "description": "Seeds development diagnostics on initial INI creation; never for release distribution.",
+      "inherits": "mingw-x86",
+      "cacheVariables": {
+        "LSS_ENABLE_DEVELOPMENT_PROFILE": true
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "mingw-x86-tests",
+      "configurePreset": "mingw-x86-tests",
+      "targets": [
+        "lss-tests"
+      ]
+    },
+    {
+      "name": "mingw-x86",
+      "configurePreset": "mingw-x86",
+      "targets": [
+        "lss-product"
+      ]
+    },
+    {
+      "name": "mingw-x86-lssfs",
+      "configurePreset": "mingw-x86-lssfs",
+      "targets": [
+        "lssfs-product"
+      ]
+    },
+    {
+      "name": "mingw-x86-development",
+      "configurePreset": "mingw-x86-development",
+      "targets": [
+        "lss-product"
+      ]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "mingw-x86-tests",
+      "configurePreset": "mingw-x86-tests",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

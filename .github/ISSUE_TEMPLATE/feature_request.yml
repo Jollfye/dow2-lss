@@ -1,0 +1,31 @@
+name: Feature Request / Suggestion
+description: Suggest an improvement for LSS or LSSFS
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: variant
+    attributes:
+      label: Variant
+      options:
+        - Both LSS & LSSFS
+        - LSS (Retribution)
+        - LSSFS (Final Stand)
+    validations:
+      required: true
+
+  - type: input
+    id: summary
+    attributes:
+      label: Summary
+      description: Short summary of the suggested improvement.
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Details / Use Case
+      description: Describe how this feature would work and why it would help.
+    validations:
+      required: true

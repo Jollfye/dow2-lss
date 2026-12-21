@@ -1,0 +1,86 @@
+name: Bug Report
+description: Report a crash, lobby/co-op issue, AI companion bug, or launcher problem in LSS or LSSFS
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please report **LSS** and **LSSFS** issues here.
+        Upstream Final Stand hero/wave balance or Final Stand launcher issues belong on the [Final Stand Discord](https://discord.gg/sHh8XpHWvm).
+
+  - type: dropdown
+    id: variant
+    attributes:
+      label: Mod Variant
+      options:
+        - LSS (Retribution)
+        - LSSFS (Final Stand)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode_area
+    attributes:
+      label: Game Mode / Area
+      options:
+        - SOLO
+        - AI (Offline Companions)
+        - AI (OPEN Co-op)
+        - VANILLA / FINAL STAND (Online)
+        - Launcher / Install / Update / Remove
+        - Invite Links (dow2lss:// / Share)
+    validations:
+      required: true
+
+  - type: input
+    id: mod_version
+    attributes:
+      label: Mod Version
+      placeholder: "e.g. 1.0.0"
+
+  - type: input
+    id: fs_version
+    attributes:
+      label: Final Stand Version (if using LSSFS)
+      placeholder: "e.g. 0.81"
+
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: Clear description of the bug or crash.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps_to_reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Launch ...
+        2. Select ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_behavior
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen instead.
+
+  - type: textarea
+    id: logs_diagnostics
+    attributes:
+      label: Logs & Diagnostics (optional)
+      description: |
+        To capture logs: set `[diagnostics]` -> `logs = 1` in `LSS/LSS.ini` or `LSSFS/LSSFS.ini`, reproduce the issue once, then drag-and-drop `LSS.log` / `LSSFS.log` (and any Windows crash dump or screenshot) here. Set `logs = 0` back afterward.
+
+  - type: checkboxes
+    id: confirmation
+    attributes:
+      label: Confirmation
+      options:
+        - label: I verified the issue happens in LSS/LSSFS and reviewed the Player Guide
+          required: true

@@ -1,0 +1,14 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Last Stand Solo Website & Downloads
+    url: https://jollfye.github.io/dow2-lss/
+    about: Project overview, screenshots, and release downloads
+  - name: Last Stand Solo Discord (support, bug reports & OPEN co-op)
+    url: https://discord.gg/8ZEjjFJNh2
+    about: Community server for setup help, bug reports, LSS/LSSFS updates, and finding OPEN co-op players
+  - name: Player Guide & FAQ
+    url: https://github.com/Jollfye/dow2-lss/blob/main/docs/player/PLAYER_GUIDE.md
+    about: Setup instructions, modes, troubleshooting, and diagnostics guide
+  - name: Final Stand Mod Discord (balance, waves & FS launcher)
+    url: https://discord.gg/sHh8XpHWvm
+    about: Upstream Final Stand hero/wave balance and Final Stand launcher support

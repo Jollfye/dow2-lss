@@ -1,0 +1,111 @@
+include("${CMAKE_CURRENT_LIST_DIR}/UnifiedResources.cmake")
+
+if(NOT LSS_RESOURCE_BUILD_ROOT OR NOT LSS_RESOURCE_OUTPUT_DIR)
+    message(FATAL_ERROR "LSS_RESOURCE_OUTPUT_MISSING")
+endif()
+file(REAL_PATH "${LSS_RESOURCE_BUILD_ROOT}" build_root)
+file(REAL_PATH "${LSS_RESOURCE_OUTPUT_DIR}" output_root)
+set(compare_build_root "${build_root}")
+set(compare_output_root "${output_root}")
+if(CMAKE_HOST_WIN32)
+    string(TOLOWER "${compare_build_root}" compare_build_root)
+    string(TOLOWER "${compare_output_root}" compare_output_root)
+endif()
+cmake_path(IS_PREFIX compare_build_root "${compare_output_root}" NORMALIZE output_inside_build)
+if(NOT output_inside_build OR compare_build_root STREQUAL compare_output_root)
+    message(FATAL_ERROR "LSS_RESOURCE_OUTPUT_OUTSIDE_BUILD_TREE")
+endif()
+
+lss_verify_companion_table(art "${LSS_RESOURCE_ART_INPUT}")
+lss_verify_companion_table(cell "${LSS_RESOURCE_CELL_INPUT}")
+file(MAKE_DIRECTORY "${output_root}")
+# Resolve again after creation so an existing redirected directory cannot make
+# the writes escape the declared build tree.
+file(REAL_PATH "${output_root}" output_root)
+set(compare_output_root "${output_root}")
+if(CMAKE_HOST_WIN32)
+    string(TOLOWER "${compare_output_root}" compare_output_root)
+endif()
+cmake_path(IS_PREFIX compare_build_root "${compare_output_root}" NORMALIZE output_inside_build)
+if(NOT output_inside_build OR compare_build_root STREQUAL compare_output_root)
+    message(FATAL_ERROR "LSS_RESOURCE_OUTPUT_OUTSIDE_BUILD_TREE")
+endif()
+
+set(art_snapshot "${output_root}/companion_art.bin")
+set(cell_snapshot "${output_root}/companion_cell.bin")
+set(resource_rc "${output_root}/companion_tables.rc")
+set(art_header "${output_root}/companion_expected_art_by_ordinal.inc")
+set(identity_header "${output_root}/companion_resource_identity.inc")
+file(REAL_PATH "${LSS_RESOURCE_ART_INPUT}" art_input_path)
+file(REAL_PATH "${LSS_RESOURCE_CELL_INPUT}" cell_input_path)
+if(CMAKE_HOST_WIN32)
+    string(TOLOWER "${art_input_path}" art_input_path)
+    string(TOLOWER "${cell_input_path}" cell_input_path)
+endif()
+foreach(output IN ITEMS "${art_snapshot}" "${cell_snapshot}" "${resource_rc}" "${art_header}" "${identity_header}")
+    # Never follow an existing output-file link into another tree, an input, or
+    # an unrelated file. The directory itself was resolved and checked above.
+    if(IS_SYMLINK "${output}" OR IS_DIRECTORY "${output}")
+        message(FATAL_ERROR "LSS_RESOURCE_OUTPUT_NOT_REGULAR: ${output}")
+    endif()
+    set(compare_output "${output}")
+    if(CMAKE_HOST_WIN32)
+        string(TOLOWER "${compare_output}" compare_output)
+    endif()
+    if(compare_output STREQUAL art_input_path OR compare_output STREQUAL cell_input_path)
+        message(FATAL_ERROR "LSS_RESOURCE_INPUT_IS_OUTPUT: ${output}")
+    endif()
+endforeach()
+file(COPY_FILE "${LSS_RESOURCE_ART_INPUT}" "${art_snapshot}" RESULT art_copy)
+if(NOT art_copy STREQUAL "0")
+    message(FATAL_ERROR "LSS_RESOURCE_SNAPSHOT_FAILED: art: ${art_copy}")
+endif()
+file(COPY_FILE "${LSS_RESOURCE_CELL_INPUT}" "${cell_snapshot}" RESULT cell_copy)
+if(NOT cell_copy STREQUAL "0")
+    message(FATAL_ERROR "LSS_RESOURCE_SNAPSHOT_FAILED: cell: ${cell_copy}")
+endif()
+lss_verify_companion_table(art "${art_snapshot}" art)
+lss_verify_companion_table(cell "${cell_snapshot}" cell)
+lss_verify_companion_table(art "${LSS_RESOURCE_ART_INPUT}")
+lss_verify_companion_table(cell "${LSS_RESOURCE_CELL_INPUT}")
+
+file(WRITE "${identity_header}"
+    "constexpr unsigned kCompanionArtResourceSize = ${art_bytes}u;\n"
+    "constexpr unsigned kCompanionCellResourceSize = ${cell_bytes}u;\n"
+    "constexpr char kArtSha256[] = \"${art_hash}\";\n"
+    "constexpr char kCellSha256[] = \"${cell_hash}\";\n")
+
+# This immutable view is derived only from the same full-file-pinned snapshot
+# embedded above. It never reads the native item being checked. Validate the
+# dense mapping and safe literal shape before emitting any initializer bytes.
+file(STRINGS "${art_snapshot}" art_rows REGEX "^\\{\"art\":")
+list(LENGTH art_rows art_count)
+if(NOT art_count EQUAL 272)
+    message(FATAL_ERROR "LSS_RESOURCE_ART_COUNT_MISMATCH: ${art_count}")
+endif()
+set(art_initializer "// Generated from the pinned companion art snapshot. Do not edit.\nconst char* const kNativeAiGearExpectedArtByOrdinal[272] = {\n")
+set(art_index 0)
+foreach(row IN LISTS art_rows)
+    string(JSON ordinal GET "${row}" ordinal)
+    string(JSON art GET "${row}" art)
+    string(JSON art_length GET "${row}" art_len)
+    string(LENGTH "${art}" actual_art_length)
+    if(NOT "${ordinal}" STREQUAL "${art_index}" OR
+       NOT art MATCHES "^DATA:UI/[A-Za-z0-9_./ -]+$" OR
+       NOT actual_art_length EQUAL art_length OR actual_art_length GREATER 256)
+        message(FATAL_ERROR "LSS_RESOURCE_ART_ROW_INVALID: ${art_index}")
+    endif()
+    string(APPEND art_initializer "    \"${art}\",\n")
+    math(EXPR art_index "${art_index} + 1")
+endforeach()
+string(APPEND art_initializer "};\n")
+file(WRITE "${art_header}" "${art_initializer}")
+
+file(TO_CMAKE_PATH "${art_snapshot}" art_resource_path)
+file(TO_CMAKE_PATH "${cell_snapshot}" cell_resource_path)
+if(art_resource_path MATCHES "[\"\r\n]" OR cell_resource_path MATCHES "[\"\r\n]")
+    message(FATAL_ERROR "LSS_RESOURCE_OUTPUT_PATH_UNSUPPORTED")
+endif()
+file(WRITE "${resource_rc}"
+    "LSS_COMPANION_ART_TABLE_V1 RCDATA \"${art_resource_path}\"\n"
+    "LSS_COMPANION_CELL_TABLE_V1 RCDATA \"${cell_resource_path}\"\n")

@@ -1,0 +1,27 @@
+{
+  "schema": "lss-owned-english-start-block-tooltips-v1",
+  "entries": [
+    {"key":"local.start_block.open_unjoined","id":65001012,"text":"Invite a player with the LSS mod to the OPEN slot, or switch the slot to EMPTY / AI."},
+    {"key":"local.start_block.guest_checking","id":65001013,"text":"Checking LSS mod compatibility for the player in the OPEN slot..."},
+    {"key":"local.start_block.guest_missing_mod","id":65001014,"text":"The player in the OPEN slot does not have the LSS mod. Invite a player with LSS or switch to VANILLA."},
+    {"key":"local.start_block.guest_version_older","id":65001015,"text":"The player in the OPEN slot is using an older version of LSS. Update both clients to the same version."},
+    {"key":"local.start_block.guest_version_newer","id":65001016,"text":"The player in the OPEN slot is using a newer version of LSS. Update both clients to the same version."},
+    {"key":"local.start_block.guest_different_mod","id":65001017,"text":"The player in the OPEN slot is running a different mod variant (LSS / LSSFS). Use matching builds."},
+    {"key":"local.start_block.guest_editing","id":65001018,"text":"Please wait: the player in the OPEN slot is currently customizing their hero or wargear."},
+    {"key":"local.start_block.need_open_slot","id":65001019,"text":"Switch enough companion slots to OPEN for all players in the party."},
+    {"key":"local.start_block.too_many_humans","id":65001020,"text":"AI mode supports at most 3 players. Switch the mode to VANILLA."},
+    {"key":"local.start_block.invalid_composition","id":65001021,"text":"Finish configuring the CUSTOM slot or choose a valid slot combination."},
+    {"key":"local.start_block.guest_host_controls","id":65001022,"text":"Only the party host can change lobby settings or start the match."},
+    {"key":"final_stand.start_block.open_unjoined","id":65002012,"text":"Invite a player with the LSSFS mod to the OPEN slot, or switch the slot to EMPTY / AI."},
+    {"key":"final_stand.start_block.guest_checking","id":65002013,"text":"Checking LSSFS mod compatibility for the player in the OPEN slot..."},
+    {"key":"final_stand.start_block.guest_missing_mod","id":65002014,"text":"The player in the OPEN slot does not have the LSSFS mod. Invite a player with LSSFS or switch to FINAL STAND."},
+    {"key":"final_stand.start_block.guest_version_older","id":65002015,"text":"The player in the OPEN slot is using an older version of LSSFS. Update both clients to the same version."},
+    {"key":"final_stand.start_block.guest_version_newer","id":65002016,"text":"The player in the OPEN slot is using a newer version of LSSFS. Update both clients to the same version."},
+    {"key":"final_stand.start_block.guest_different_mod","id":65002017,"text":"The player in the OPEN slot is running a different mod variant. Use matching LSSFS builds."},
+    {"key":"final_stand.start_block.guest_editing","id":65002018,"text":"Please wait: the player in the OPEN slot is currently customizing their hero or wargear."},
+    {"key":"final_stand.start_block.need_open_slot","id":65002019,"text":"Switch enough companion slots to OPEN for all players in the party."},
+    {"key":"final_stand.start_block.too_many_humans","id":65002020,"text":"AI mode supports at most 3 players. Switch the mode to FINAL STAND."},
+    {"key":"final_stand.start_block.invalid_composition","id":65002021,"text":"Finish configuring the CUSTOM slot or choose a valid slot combination."},
+    {"key":"final_stand.start_block.guest_host_controls","id":65002022,"text":"Only the party host can change lobby settings or start the match."}
+  ]
+}

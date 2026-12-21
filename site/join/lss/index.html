@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Join Last Stand Lobby — Last Stand Solo (LSS)</title>
+  <meta name="description" content="Open this Dawn of War II: Retribution Last Stand lobby invite directly in LSS Launcher.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Last Stand Solo (LSS)">
+  <meta property="og:title" content="Join Last Stand Lobby — Last Stand Solo (LSS)">
+  <meta property="og:description" content="Click to join an open Warhammer 40,000: Dawn of War II — Retribution Last Stand lobby via LSS Launcher.">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Join Last Stand Lobby — Last Stand Solo (LSS)">
+  <meta name="twitter:description" content="Click to join an open Dawn of War II: Retribution Last Stand lobby via LSS Launcher.">
+  <meta name="theme-color" content="#e2a036">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="../../favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="../../assets/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="../join.css">
+  <script src="../join.js" defer></script>
+</head>
+<body data-mod="lss" data-launcher-name="LSS Launcher">
+  <main class="frame">
+    <section class="armor-shell" aria-label="Last Stand Solo Lobby Invite">
+      <span class="rivet rivet-tl" aria-hidden="true"></span>
+      <span class="rivet rivet-tr" aria-hidden="true"></span>
+      <span class="rivet rivet-bl" aria-hidden="true"></span>
+      <span class="rivet rivet-br" aria-hidden="true"></span>
+
+      <header class="header">
+        <span class="plaque">RETRIBUTION // LSS</span>
+        <h1>Last Stand Solo</h1>
+        <p class="subtitle">Warhammer 40,000: Dawn of War II — Retribution Lobby Invite</p>
+      </header>
+
+      <div class="rail" aria-hidden="true"></div>
+
+      <div id="valid-section">
+        <div class="status-panel" role="status" aria-live="polite">
+          <span class="status-diamond" aria-hidden="true"></span>
+          <p id="status-text" class="status-text">
+            Opening your lobby invite in LSS Launcher…
+          </p>
+        </div>
+
+        <div class="panel">
+          <h2 class="panel-label">Join Lobby</h2>
+          <div class="code-row">
+            <span class="code-caption">Ephemeral Lobby Code</span>
+            <code id="lobby-code" class="code-value">--------</code>
+          </div>
+          <div class="actions-primary">
+            <a id="open-launcher-btn" class="btn btn-primary" href="#">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M14 3h7v7"></path>
+                <path d="M10 14L21 3"></path>
+                <path d="M21 14v7H3V3h7"></path>
+              </svg>
+              <span>Open in LSS Launcher</span>
+            </a>
+          </div>
+          <p class="hint">
+            Tip: You can tick <strong>Always allow</strong> in your browser prompt so future LSS invite links open in one click.
+          </p>
+        </div>
+
+        <div class="panel">
+          <h2 class="panel-label">Need the Launcher or Prefer Manual Paste?</h2>
+          <p class="lead">
+            If LSS is not installed yet, download the launcher first, or copy the 8-character code and paste it into the launcher&rsquo;s <strong>Join lobby</strong> box.
+          </p>
+          <div class="actions-fallback">
+            <a class="btn" data-download-launcher href="https://github.com/Jollfye/dow2-lss/releases/latest" target="_blank" rel="noopener noreferrer">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M12 3v12"></path>
+                <path d="M7 10l5 5 5-5"></path>
+                <path d="M5 20h14"></path>
+              </svg>
+              <span>Download LSS Launcher</span>
+            </a>
+            <button id="copy-code-btn" class="btn" type="button">
+              <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <rect x="9" y="9" width="12" height="12" rx="1"></rect>
+                <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"></path>
+              </svg>
+              <span id="copy-code-label">Copy Join Code</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="error-section" class="hidden">
+        <div class="status-panel status-error" role="alert">
+          <span class="status-diamond" aria-hidden="true"></span>
+          <p id="error-detail" class="status-text">
+            This invite link is missing a valid 8-character lobby code.
+          </p>
+        </div>
+
+        <div class="panel">
+          <h2 class="panel-label">How to Join a Lobby</h2>
+          <p class="lead">
+            Ask the host to click the in-lobby <strong>Share</strong> button again and send the full link (ending with <code>#</code> and 8 hex characters), or download LSS Launcher below.
+          </p>
+          <a class="btn" data-download-launcher href="https://github.com/Jollfye/dow2-lss/releases/latest" target="_blank" rel="noopener noreferrer">
+            <span>Download LSS Launcher</span>
+          </a>
+        </div>
+      </div>
+
+      <footer class="privacy-note">
+        <span>Zero backend: the <code>#code</code> fragment never leaves your browser.</span>
+        <span><a href="../../" style="color:var(--brass);text-decoration:none;">Last Stand Solo Home</a> · Scheme: <code>dow2lss://</code></span>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>

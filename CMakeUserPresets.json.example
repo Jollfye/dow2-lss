@@ -1,0 +1,94 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "local-base",
+      "hidden": true,
+      "description": "Copy this file to CMakeUserPresets.json (gitignored). Leave LSS_CXX_COMPILER empty to find i686-w64-mingw32-g++ on PATH, or set its full path.",
+      "cacheVariables": {
+        "LSS_CXX_COMPILER": ""
+      }
+    },
+    {
+      "name": "local-tests",
+      "displayName": "Local: Offline Tests (GoogleTest + Allure)",
+      "description": "Zero game files required. Optionally set LSS_TEST_FIXTURE_ROOT to an existing directory under out/ to also enable config_persistence, and LSS_FINAL_STAND_ROSTER_DIR for final_stand_host_equipment_roster.",
+      "inherits": [
+        "mingw-x86-tests",
+        "local-base"
+      ],
+      "binaryDir": "${sourceDir}/out/build/local-tests",
+      "cacheVariables": {
+        "LSS_TEST_FIXTURE_ROOT": ""
+      }
+    },
+    {
+      "name": "local-lss",
+      "displayName": "Local: LSS (Retribution DLL + Standalone Tests)",
+      "description": "Point these paths to your locally generated Retribution headers and companion tables under out/ (see docs/developer/BUILD.md).",
+      "inherits": [
+        "mingw-x86",
+        "local-base"
+      ],
+      "binaryDir": "${sourceDir}/out/build/local-lss",
+      "cacheVariables": {
+        "LSS_GAME_PROFILE_DIR": "${sourceDir}/out/generated-inputs/game_state",
+        "LSS_LOADOUT_HEADER_DIR": "${sourceDir}/out/generated-inputs/mission_loadout",
+        "LSS_ROSTER_DIR": "${sourceDir}/out/generated-inputs/lss-roster",
+        "LSS_COMPANION_ART_TABLE": "${sourceDir}/out/generated-inputs/lss-art/wargear_ordinal_art_table.jsonl",
+        "LSS_COMPANION_CELL_TABLE": "${sourceDir}/out/generated-inputs/lss-cell/wargear_ordinal_cell_table.jsonl"
+      }
+    },
+    {
+      "name": "local-lssfs",
+      "displayName": "Local: LSSFS (Final Stand DLL)",
+      "description": "Point these paths to your locally generated Final Stand headers under out/ (see docs/developer/BUILD.md).",
+      "inherits": [
+        "mingw-x86-lssfs",
+        "local-base"
+      ],
+      "binaryDir": "${sourceDir}/out/build/local-lssfs",
+      "cacheVariables": {
+        "LSS_GAME_PROFILE_DIR": "${sourceDir}/out/generated-inputs/game_state",
+        "LSS_FINAL_STAND_ROSTER_DIR": "${sourceDir}/out/generated-inputs/lssfs-roster"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "local-tests",
+      "configurePreset": "local-tests",
+      "targets": [
+        "lss-tests"
+      ]
+    },
+    {
+      "name": "local-lss",
+      "configurePreset": "local-lss",
+      "targets": [
+        "lss-product"
+      ]
+    },
+    {
+      "name": "local-lssfs",
+      "configurePreset": "local-lssfs",
+      "targets": [
+        "lssfs-product"
+      ]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "local-tests",
+      "configurePreset": "local-tests",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

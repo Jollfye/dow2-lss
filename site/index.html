@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Last Stand Solo (LSS &amp; LSSFS) — Solo &amp; AI Co-op Mod for DoW II</title>
+  <meta name="description" content="Play The Last Stand offline SOLO, customize AI Companions, or host 1–3 player co-op invite links in Dawn of War II: Retribution (LSS) and Final Stand (LSSFS).">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Last Stand Solo (LSS &amp; LSSFS)">
+  <meta property="og:title" content="Last Stand Solo — Solo &amp; AI Co-op Mod for Dawn of War II">
+  <meta property="og:description" content="Standalone single-EXE launcher for Dawn of War II: Retribution (LSS) and Final Stand (LSSFS) with SOLO mode, custom AI allies, 1–20 level lab, and 1–3 player OPEN co-op links.">
+  <meta property="og:url" content="https://jollfye.github.io/dow2-lss/">
+  <meta property="og:image" content="https://jollfye.github.io/dow2-lss/assets/og_card.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Last Stand Solo (LSS &amp; LSSFS) — Solo &amp; AI Co-op for DoW II">
+  <meta name="twitter:description" content="Hold the line alone or customize your AI squad across Retribution and Final Stand.">
+  <meta name="twitter:image" content="https://jollfye.github.io/dow2-lss/assets/og_card.jpg">
+  <meta name="theme-color" content="#e2a036">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="site.css">
+  <script src="i18n.js" defer></script>
+  <script src="site.js" defer></script>
+</head>
+<body data-theme="lss">
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-sigil" aria-hidden="true"></span>
+        <span data-i18n="brand_title">Last Stand Solo</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#showcase" data-i18n="nav_features">Showcase</a>
+        <a href="#final-stand" data-i18n="nav_final_stand">Final Stand</a>
+        <a href="#install" data-i18n="nav_install">Install</a>
+        <a href="#support" data-i18n="nav_support">Support</a>
+      </nav>
+
+      <div class="topbar-controls">
+        <label class="lang-wrap" for="lang-select">
+          <span class="lang-label" data-i18n="lang_label">Language</span>
+          <select id="lang-select" class="lang-select" aria-label="Language"></select>
+        </label>
+        <a class="btn btn-sm btn-kofi" data-config-href="kofiUrl" href="https://ko-fi.com/jollfye" target="_blank" rel="noopener noreferrer" aria-label="Support on Ko-fi">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8h1a4 4 0 0 1 0 8h-1"></path>
+            <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path>
+            <path d="M10 11.2c-.7-.8-2-.8-2.6 0-.6.7-.5 1.8.2 2.5L10 16l2.4-2.3c.7-.7.8-1.8.2-2.5-.6-.8-1.9-.8-2.6 0z" fill="currentColor" stroke="none"></path>
+          </svg>
+          <span data-i18n="nav_kofi">Ko-fi</span>
+        </a>
+        <a class="btn btn-sm btn-lss" href="#variants" data-i18n="nav_download">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-stage">
+        <div class="hero-art-wrap">
+          <img class="hero-art-img" src="assets/hero_banner.jpg" alt="Warhammer 40,000 Last Stand Solo key art — Eldar Farseer, Blood Ravens Captain, and T'au Commander" width="1600" height="620">
+        </div>
+      </div>
+
+      <div class="hero-deck">
+        <div class="container">
+          <div class="hero-content">
+            <span class="plaque" data-i18n="hero_plaque">DAWN OF WAR II // LAST STAND SOLO</span>
+            <h1 data-i18n="hero_title">Hold the Line Alone — or Command Your Own Squad</h1>
+            <p class="hero-lead" data-i18n="hero_lead">
+              Play The Last Stand offline SOLO, customize AI Companions, or host 1–3 player co-op invite links in Retribution (LSS) and Final Stand (LSSFS) while keeping stock online play untouched.
+            </p>
+
+            <div class="hero-actions">
+              <a class="btn btn-lg btn-lss" data-config-href="lssZipUrl" href="https://github.com/Jollfye/dow2-lss/releases/latest/download/LSS.zip">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M12 3v12"></path>
+                  <path d="M7 10l5 5 5-5"></path>
+                  <path d="M5 20h14"></path>
+                </svg>
+                <span data-i18n="cta_download_lss">Download LSS (Retribution)</span>
+              </a>
+              <a class="btn btn-lg btn-fs" data-config-href="lssFsZipUrl" href="https://github.com/Jollfye/dow2-lss/releases/latest/download/LSSFS.zip">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M12 3v12"></path>
+                  <path d="M7 10l5 5 5-5"></path>
+                  <path d="M5 20h14"></path>
+                </svg>
+                <span data-i18n="cta_download_lssfs">Download LSSFS (Final Stand 0.81)</span>
+              </a>
+              <a class="btn btn-lg btn-kofi" data-config-href="kofiUrl" href="https://ko-fi.com/jollfye" target="_blank" rel="noopener noreferrer">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 8h1a4 4 0 0 1 0 8h-1"></path>
+                  <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path>
+                  <path d="M10 11.2c-.7-.8-2-.8-2.6 0-.6.7-.5 1.8.2 2.5L10 16l2.4-2.3c.7-.7.8-1.8.2-2.5-.6-.8-1.9-.8-2.6 0z" fill="currentColor" stroke="none"></path>
+                </svg>
+                <span data-i18n="kofi_btn">Support on Ko-fi</span>
+              </a>
+            </div>
+
+            <div class="hero-sublinks">
+              <a data-config-href="playerGuideUrl" href="https://github.com/Jollfye/dow2-lss/blob/main/docs/player/PLAYER_GUIDE.md" target="_blank" rel="noopener noreferrer" data-i18n="cta_guide">Full Player Guide</a>
+              <span aria-hidden="true">&middot;</span>
+              <a data-config-href="releasesBaseUrl" href="https://github.com/Jollfye/dow2-lss/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="cta_releases">All Releases &amp; SHA-256</a>
+              <span aria-hidden="true">&middot;</span>
+              <a data-config-href="discordServerUrl" href="https://discord.gg/8ZEjjFJNh2" target="_blank" rel="noopener noreferrer" data-i18n="cta_discord">Discord Server</a>
+            </div>
+
+            <div class="badge-strip">
+              <span class="pill"><span class="pill-dot" aria-hidden="true"></span><span data-i18n="badge_single_exe">Single-EXE Installer</span></span>
+              <span class="pill"><span class="pill-dot" aria-hidden="true"></span><span data-i18n="badge_clean_uninstall">Clean Uninstall</span></span>
+              <span class="pill"><span class="pill-dot" aria-hidden="true"></span><span data-i18n="badge_online_safe">Stock Online Safe</span></span>
+              <span class="pill"><span class="pill-dot" aria-hidden="true"></span><span data-i18n="badge_gpl">GPLv3 Open Source</span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="container">
+      <section id="showcase" class="section">
+        <div class="section-head">
+          <div>
+            <span class="plaque" data-i18n="gallery_plaque">MOD SHOWCASE</span>
+            <h2 data-i18n="gallery_title">Built for Solo Tacticians &amp; Small Squads</h2>
+            <p class="section-lead" data-i18n="gallery_lead">
+              Click any screenshot to inspect it in full resolution. All solo and AI runs stay in isolated INI profiles without touching your official LastStand.sav progression.
+            </p>
+          </div>
+        </div>
+
+        <div class="showcase-toolbar">
+          <div class="stage-tabs" role="tablist" aria-label="Showcase sections">
+            <button type="button" class="stage-btn active" role="tab" data-stage="highlights" aria-selected="true">
+              <span data-i18n="stage_highlights">Highlights</span>
+              <span class="stage-count">4</span>
+            </button>
+            <button type="button" class="stage-btn" role="tab" data-stage="lobby" aria-selected="false">
+              <span data-i18n="stage_lobby">Lobby &amp; Combat</span>
+              <span class="stage-count">4</span>
+            </button>
+            <button type="button" class="stage-btn" role="tab" data-stage="heroes" aria-selected="false">
+              <span data-i18n="stage_heroes">Heroes &amp; Gear</span>
+              <span class="stage-count">4</span>
+            </button>
+            <button type="button" class="stage-btn" role="tab" data-stage="launchers" aria-selected="false">
+              <span data-i18n="stage_launchers">Launchers</span>
+              <span class="stage-count">2</span>
+            </button>
+            <button type="button" class="stage-btn" role="tab" data-stage="all" aria-selected="false">
+              <span data-i18n="stage_all">All</span>
+              <span class="stage-count">11</span>
+            </button>
+          </div>
+
+          <div class="edition-filter" role="group" aria-label="Filter mod edition">
+            <span class="edition-label" data-i18n="filter_edition_label">Edition</span>
+            <div class="filter-tabs">
+              <button type="button" class="tab-btn active" data-filter="all" aria-pressed="true" data-i18n="filter_all">All</button>
+              <button type="button" class="tab-btn" data-filter="lss" aria-pressed="false" data-i18n="filter_lss">LSS (Retribution)</button>
+              <button type="button" class="tab-btn" data-filter="lssfs" aria-pressed="false" data-i18n="filter_lssfs">LSSFS (Final Stand)</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="gallery-grid">
+          <article class="shot-card" data-variant="both" data-stages="highlights">
+            <div class="shot-card-inner">
+              <button type="button" class="shot-trigger" aria-label="Zoom SOLO mode screenshot">
+                <img src="assets/screens/lobby_solo.jpg" alt="Single-hero SOLO mode lobby" loading="lazy">
+                <span class="shot-zoom-badge" data-i18n="zoom_hint">Zoom</span>
+              </button>
+              <div class="shot-body">
+                <div class="shot-meta"><span class="variant-tag tag-both" data-i18n="shot_lobby_solo_tag">SOLO CHALLENGE</span></div>
+                <h3 data-i18n="shot_lobby_solo_title">True 1-Hero SOLO Arenas</h3>
+                <p data-i18n="shot_lobby_solo_desc">Deploy completely alone in an isolated profile to practice waves, test experimental builds, or chase solo clears without waiting for matchmaking.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="shot-card" data-variant="both" data-stages="highlights lobby">
+            <div class="shot-card-inner">
+              <button type="button" class="shot-trigger" aria-label="Zoom lobby Share link copied screenshot">
+                <img src="assets/screens/lobby_lss_share.jpg" alt="Lobby Share button copied invite link tooltip" loading="lazy">
+                <span class="shot-zoom-badge" data-i18n="zoom_hint">Zoom</span>
+              </button>
+              <div class="shot-body">
+                <div class="shot-meta"><span class="variant-tag tag-both" data-i18n="shot_share_links_tag">OPEN CO-OP // INVITE</span></div>
+                <h3 data-i18n="shot_share_links_title">1–3 Player Co-op &amp; 1-Click Share Links</h3>
+                <p data-i18n="shot_share_links_desc">Click the share button beside Invite Friend? to copy an invite link for Discord or Steam chat, letting allies join straight into a running lobby.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="shot-card" data-variant="both" data-stages="highlights heroes">
+            <div class="shot-card-inner">
+              <button type="button" class="shot-trigger" aria-label="Zoom Custom Companion Editor screenshot">
+                <img src="assets/screens/companion_editor.jpg" alt="Custom AI Companion Hero and Wargear Editor" loading="lazy">
+                <span class="shot-zoom-badge" data-i18n="zoom_hint">Zoom</span>
+              </button>
+              <div class="shot-body">
+                <div class="shot-meta"><span class="variant-tag tag-both" data-i18n="shot_companion_editor_tag">CUSTOM AI EDITOR</span></div>
+                <h3 data-i18n="shot_companion_editor_title">Custom Companion Hero &amp; Loadout Editor</h3>
+                <p data-i18n="shot_companion_editor_desc">Tailor each AI companion's hero, level, wargear loadout, and color scheme independently and save separate builds per hero.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="shot-card" data-variant="both" data-stages="highlights heroes">
+            <div class="shot-card-inner">
+              <button type="button" class="shot-trigger" aria-label="Zoom Hero Level 1-20 selector screenshot">
+                <img src="assets/screens/hero_level_dropdown.jpg" alt="Hero selection with 1 to 20 Level dropdown" loading="lazy">
+                <span class="shot-zoom-badge" data-i18n="zoom_hint">Zoom</span>
+              </button>
+              <div class="shot-body">
+                <div class="shot-meta"><span class="variant-tag tag-both" data-i18n="shot_hero_level_tag">LEVEL 1–20 LAB</span></div>
+                <h3 data-i18n="shot_hero_level_title">Instant Level 1–20 Selector</h3>
+                <p data-i18n="shot_hero_level_desc">Switch any hero between Level 1 and Level 20 right inside Hero Selection — saved locally without touching your official online progression.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="shot-card" data-variant="lssfs" data-stages="lobby">
+            <div class="shot-card-inner">
+              <button type="button" class="shot-trigger" aria-label="Zoom Final Stand cogitator AI lobby screenshot">
+                <img src="assets/screens/lobby_lssfs_ai.jpg" alt="Final Stand cogitator lobby running AI mode with LSSFS" loading="lazy">
+                <span class="shot-zoom-badge" data-i18n="zoom_hint">Zoom</span>
+              </button>
+              <div class="shot-body">
+                <div class="shot-meta"><span class="variant-tag tag-lssfs" data-i18n="shot_lobby_lssfs_tag">LSSFS // COGITATOR</span></div>
+                <h3 data-i18n="shot_lobby_lssfs_title">Final Stand Cogitator Lobby with SOLO &amp; AI</h3>
+                <p data-i18n="shot_lobby_lssfs_desc">All LSS modes, AI slots, and Share links integrated into Final Stand's cogitator lobby while preserving stock FINAL STAND online compatibility.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="shot-card" data-variant="lss" data-stages="lobby">
+            <div class="shot-card-inner">
+              <button type="button" class="shot-trigger" aria-label="Zoom LSS live combat screenshot">
+                <img src="assets/screens/combat_lss.jpg" alt="In-match LSS combat with two tactical AI Companions" loading="lazy">
+                <span class="shot-zoom-badge" data-i18n="zoom_hint">Zoom</span>
+              </button>
+              <div class="shot-body">
+                <div class="shot-meta"><span class="variant-tag tag-lss" data-i18n="shot_combat_lss_tag">LSS // IN MATCH</span></div>
+                <h3 data-i18n="shot_combat_lss_title">Tactical AI Companions in Live Combat</h3>
+                <p data-i18n="shot_combat_lss_desc">AI Companion 1 &amp; 2 fight through waves beside you, capture victory points, prioritize safe revives, retreat when hurt, and execute group rescues.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="shot-card" data-variant="lssfs" data-stages="lobby">
+            <div class="shot-card-inner">
+              <button type="button" class="shot-trigger" aria-label="Zoom LSSFS live Wave 1 combat screenshot">
+                <img src="assets/screens/combat_lssfs_action.jpg" alt="Active LSSFS Wave 1 match combat with AI companions" loading="lazy">
+                <span class="shot-zoom-badge" data-i18n="zoom_hint">Zoom</span>
+              </button>
+              <div class="shot-body">
+                <div class="shot-meta"><span class="variant-tag tag-lssfs" data-i18n="shot_combat_lssfs_tag">LSSFS // IN MATCH</span></div>
+                <h3 data-i18n="shot_combat_lssfs_title">Final Stand Waves with AI Squads</h3>
+                <p data-i18n="shot_combat_lssfs_desc">Play all Final Stand heroes, wargear, and summons solo or alongside smart AI allies who hold points, fight waves, and revive teammates with you.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="shot-card" data-variant="lss" data-stages="heroes">
+            <div class="shot-card-inner">
+              <button type="button" class="shot-trigger" aria-label="Zoom Wargear sandbox screenshot">
+                <img src="assets/screens/wargear_lss.jpg" alt="Level-scaled Wargear selection screen" loading="lazy">
+                <span class="shot-zoom-badge" data-i18n="zoom_hint">Zoom</span>
+              </button>
+              <div class="shot-body">
+                <div class="shot-meta"><span class="variant-tag tag-lss" data-i18n="shot_wargear_tag">WARGEAR SANDBOX</span></div>
+                <h3 data-i18n="shot_wargear_title">Level-Scaled Wargear &amp; Equipment Lab</h3>
+                <p data-i18n="shot_wargear_desc">Inspect and equip wargear unlocked for the chosen test level while keeping Level-0 Prestige items tied to your real Steam unlock.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="shot-card" data-variant="both" data-stages="heroes">
+            <div class="shot-card-inner">
+              <button type="button" class="shot-trigger" aria-label="Zoom local debrief stats screenshot">
+                <img src="assets/screens/debrief_local.jpg" alt="Local post-match stats screen with AI companions" loading="lazy">
+                <span class="shot-zoom-badge" data-i18n="zoom_hint">Zoom</span>
+              </button>
+              <div class="shot-body">
+                <div class="shot-meta"><span class="variant-tag tag-both" data-i18n="shot_debrief_tag">ISOLATED STATS</span></div>
+                <h3 data-i18n="shot_debrief_title">Local Post-Match Debrief</h3>
+                <p data-i18n="shot_debrief_desc">Track Units Killed, Deaths, and Earliest Death locally for yourself and both AI Companions with zero writes to official online stats.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="shot-card" data-variant="lss" data-stages="launchers">
+            <div class="shot-card-inner">
+              <button type="button" class="shot-trigger launcher-aspect" aria-label="Zoom launcher LSS screenshot">
+                <img src="assets/screens/launcher_lss.jpg" alt="Standalone LSS Launcher window" loading="lazy">
+                <span class="shot-zoom-badge" data-i18n="zoom_hint">Zoom</span>
+              </button>
+              <div class="shot-body">
+                <div class="shot-meta"><span class="variant-tag tag-lss" data-i18n="shot_launcher_lss_tag">LSS LAUNCHER</span></div>
+                <h3 data-i18n="shot_launcher_lss_title">Standalone LSS Installer &amp; Updater</h3>
+                <p data-i18n="shot_launcher_lss_desc">One portable EXE handles Install, Update, Play, Reinstall, Clean Remove (keep or reset settings), interface language, and direct Join lobby codes.</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="shot-card" data-variant="lssfs" data-stages="launchers">
+            <div class="shot-card-inner">
+              <button type="button" class="shot-trigger launcher-aspect" aria-label="Zoom launcher LSSFS screenshot">
+                <img src="assets/screens/launcher_lssfs.jpg" alt="Dedicated LSSFS Launcher window for Final Stand" loading="lazy">
+                <span class="shot-zoom-badge" data-i18n="zoom_hint">Zoom</span>
+              </button>
+              <div class="shot-body">
+                <div class="shot-meta"><span class="variant-tag tag-lssfs" data-i18n="shot_launcher_lssfs_tag">LSSFS LAUNCHER</span></div>
+                <h3 data-i18n="shot_launcher_lssfs_title">Dedicated LSSFS Installer for Final Stand</h3>
+                <p data-i18n="shot_launcher_lssfs_desc">Automatically detects your Final Stand installation, sets up LSSFS cleanly alongside it without touching original Final Stand files, and alerts you on new updates.</p>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <div class="rail" aria-hidden="true"></div>
+
+      <section id="variants" class="section">
+        <div class="section-head">
+          <div>
+            <span class="plaque" data-i18n="variants_plaque">TWO EDITIONS // RESPECTING FINAL STAND</span>
+            <h2 data-i18n="variants_title">Choose Your Front &amp; Credit Final Stand</h2>
+            <p class="section-lead" data-i18n="variants_lead">
+              Run LSS on vanilla Retribution, LSSFS alongside an existing Final Stand install, or keep both installed side-by-side.
+            </p>
+          </div>
+        </div>
+
+        <div class="variant-banners">
+          <div class="armor-card banner-panel">
+            <img class="banner-art" src="assets/lss_banner.jpg" alt="Last Stand Solo for Retribution artwork" loading="lazy">
+            <div class="banner-body">
+              <span class="plaque" data-i18n="var_lss_plaque">RETRIBUTION 3.19 // LSS</span>
+              <h3 data-i18n="var_lss_title">Last Stand Solo (LSS)</h3>
+              <p data-i18n="var_lss_desc">
+                Self-contained mod for stock Dawn of War II: Retribution. Adds VANILLA / SOLO / AI modes, Custom Companions, 1–20 level dropdown, and OPEN invite links.
+              </p>
+              <a class="btn btn-lss" data-config-href="lssZipUrl" href="https://github.com/Jollfye/dow2-lss/releases/latest/download/LSS.zip" data-i18n="var_lss_btn">Download LSS.zip</a>
+            </div>
+          </div>
+
+          <div class="armor-card armor-card-fs banner-panel">
+            <img class="banner-art" src="assets/lssfs_banner.jpg" alt="Last Stand Solo for Final Stand artwork" loading="lazy">
+            <div class="banner-body">
+              <span class="plaque plaque-fs" data-i18n="var_fs_plaque">FINAL STAND 0.81 // LSSFS</span>
+              <h3 data-i18n="var_fs_title">Last Stand Solo for Final Stand (LSSFS)</h3>
+              <p data-i18n="var_fs_desc">
+                Requires an existing Final Stand install. Keeps stock FINAL STAND online intact and never modifies or redistributes Final Stand archives.
+              </p>
+              <a class="btn btn-fs" data-config-href="lssFsZipUrl" href="https://github.com/Jollfye/dow2-lss/releases/latest/download/LSSFS.zip" data-i18n="var_fs_btn">Download LSSFS.zip</a>
+            </div>
+          </div>
+        </div>
+
+        <div id="final-stand" class="armor-card armor-card-fs fs-credits-card">
+          <div>
+            <span class="plaque plaque-fs" data-i18n="fs_credits_plaque">FINAL STAND TEAM CREDITS</span>
+            <h3 data-i18n="fs_credits_title">Final Stand is Created &amp; Maintained by the Final Stand Team</h3>
+            <p data-i18n="fs_credits_desc">
+              Massive respect to the Final Stand developers (Grim / Noobulater / ScenarioGames). Looking for Final Stand downloads, balance updates, or online groups? Visit and support them directly:
+            </p>
+          </div>
+          <div class="fs-links">
+            <a class="btn btn-fs" data-config-href="fsPatreonUrl" href="https://www.patreon.com/c/ScenarioGames" target="_blank" rel="noopener noreferrer" data-i18n="fs_patreon_btn">Support FS on Patreon</a>
+            <a class="btn" data-config-href="fsDiscordUrl" href="https://discord.gg/sHh8XpHWvm" target="_blank" rel="noopener noreferrer" data-i18n="fs_discord_btn">Final Stand Discord</a>
+            <a class="btn btn-ghost" data-config-href="fsModdbUrl" href="https://www.moddb.com/mods/final-stand-mod-for-dow2-retribution" target="_blank" rel="noopener noreferrer" data-i18n="fs_moddb_btn">ModDB Page</a>
+            <a class="btn btn-ghost" data-config-href="fsGithubUrl" href="https://github.com/Noobulater/finalstand-release" target="_blank" rel="noopener noreferrer" data-i18n="fs_github_btn">FS GitHub</a>
+          </div>
+        </div>
+      </section>
+
+      <div class="rail" aria-hidden="true"></div>
+
+      <section id="install" class="section">
+        <div class="section-head">
+          <div>
+            <span class="plaque" data-i18n="install_plaque">DEPLOYMENT &amp; SAFETY</span>
+            <h2 data-i18n="install_title">Up and Running in 60 Seconds</h2>
+          </div>
+        </div>
+
+        <div class="install-grid">
+          <div class="armor-card step-card">
+            <span class="plaque" data-i18n="step1_plaque">STEP 01 // EXTRACT</span>
+            <h3 data-i18n="step1_title">Unpack Anywhere</h3>
+            <p data-i18n="step1_desc">Extract LssLauncher.exe or LssFsLauncher.exe to any folder — Downloads works out of the box.</p>
+          </div>
+          <div class="armor-card step-card">
+            <span class="plaque" data-i18n="step2_plaque">STEP 02 // INSTALL</span>
+            <h3 data-i18n="step2_title">1-Click Install &amp; Clean Remove</h3>
+            <p data-i18n="step2_desc">Verify your Steam Retribution folder and click Install. Remove cleans mod files cleanly.</p>
+          </div>
+          <div class="armor-card step-card">
+            <span class="plaque" data-i18n="step3_plaque">STEP 03 // PLAY</span>
+            <h3 data-i18n="step3_title">Launch SOLO or Invite Co-op</h3>
+            <p data-i18n="step3_desc">Press Play and pick SOLO or AI, or send a Share invite link for instant 1–3 player co-op.</p>
+          </div>
+        </div>
+
+        <div class="smartscreen-box">
+          <div class="smartscreen-inner">
+            <h3 data-i18n="smartscreen_title">Windows SmartScreen Notice</h3>
+            <p data-i18n="smartscreen_desc">
+              LssLauncher.exe and LssFsLauncher.exe are unsigned open-source single-EXE installers with runtime DLL loading, so Windows Defender SmartScreen may show "Windows protected your PC". Click More info -&gt; Run anyway, verify SHA256SUMS.txt, or inspect and build the GPLv3 source yourself.
+            </p>
+            <div class="inline-links">
+              <a data-config-href="releasesBaseUrl" href="https://github.com/Jollfye/dow2-lss/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="smartscreen_sha">View SHA256SUMS &amp; Releases</a>
+              <a href="https://github.com/Jollfye/dow2-lss/blob/main/docs/developer/BUILD.md" target="_blank" rel="noopener noreferrer" data-i18n="smartscreen_build">Build Guide (BUILD.md)</a>
+              <a data-config-href="repoUrl" href="https://github.com/Jollfye/dow2-lss" target="_blank" rel="noopener noreferrer" data-i18n="smartscreen_source">Source Code</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="rail" aria-hidden="true"></div>
+
+      <section id="support" class="section">
+        <div class="section-head">
+          <div>
+            <span class="plaque" data-i18n="support_plaque">ISSUES, CONTACT &amp; SUPPORT</span>
+            <h2 data-i18n="support_title">Found an Issue or Want to Connect?</h2>
+          </div>
+        </div>
+
+        <div class="support-grid">
+          <div class="armor-card support-card">
+            <div>
+              <span class="plaque" data-i18n="bugs_plaque">GITHUB ISSUES</span>
+              <h3 data-i18n="bugs_title">Report a Bug</h3>
+              <p data-i18n="bugs_desc">
+                Open a GitHub Issue with your mod variant and steps (enable [diagnostics] logs=1 in LSS.ini / LSSFS.ini to attach a log). For FS balance, ask on Final Stand Discord.
+              </p>
+            </div>
+            <div class="support-actions">
+              <a class="btn btn-lss" data-config-href="issuesUrl" href="https://github.com/Jollfye/dow2-lss/issues/new/choose" target="_blank" rel="noopener noreferrer" data-i18n="bugs_btn">Open GitHub Issue</a>
+              <a class="btn btn-ghost" data-config-href="playerGuideUrl" href="https://github.com/Jollfye/dow2-lss/blob/main/docs/player/PLAYER_GUIDE.md" target="_blank" rel="noopener noreferrer" data-i18n="bugs_guide">Player Guide</a>
+            </div>
+          </div>
+
+          <div class="armor-card support-card">
+            <div>
+              <span class="plaque" data-i18n="discord_plaque">COMMUNITY DISCORD</span>
+              <h3 data-i18n="discord_title">Join the Discord Server</h3>
+              <p data-i18n="discord_desc">
+                Find OPEN co-op teammates, share lobby codes, get setup help, report bugs, and follow Last Stand Solo (LSS / LSSFS) releases.
+              </p>
+            </div>
+            <div class="support-actions">
+              <a class="btn btn-discord" data-config-href="discordServerUrl" href="https://discord.gg/8ZEjjFJNh2" target="_blank" rel="noopener noreferrer">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"></path>
+                </svg>
+                <span data-i18n="discord_btn">Join Discord Server</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="armor-card support-card">
+            <div>
+              <span class="plaque" data-i18n="kofi_plaque">DONATIONS (OPTIONAL)</span>
+              <h3 data-i18n="kofi_title">Support Development</h3>
+              <p data-i18n="kofi_desc">
+                Last Stand Solo is free and GPLv3 open source forever. If the mod brings back fun Last Stand matches for you, optional tips on Ko-fi are greatly appreciated.
+              </p>
+            </div>
+            <div class="support-actions">
+              <a class="btn btn-kofi" data-config-href="kofiUrl" href="https://ko-fi.com/jollfye" target="_blank" rel="noopener noreferrer">
+                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 8h1a4 4 0 0 1 0 8h-1"></path>
+                  <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path>
+                  <path d="M10 11.2c-.7-.8-2-.8-2.6 0-.6.7-.5 1.8.2 2.5L10 16l2.4-2.3c.7-.7.8-1.8.2-2.5-.6-.8-1.9-.8-2.6 0z" fill="currentColor" stroke="none"></path>
+                </svg>
+                <span data-i18n="kofi_btn">Support on Ko-fi</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="dev-row">
+        <div class="dev-title-group">
+          <span class="plaque" data-i18n="footer_qa_plaque">DEVELOPERS &amp; QA</span>
+          <h3 data-i18n="footer_qa_title">Developer Documentation &amp; Live Allure 3 Report</h3>
+          <p data-i18n="footer_qa_desc">
+            Full C++/Lua/Python architecture, native MinGW build steps, version adaptation tooling, and automated offline verification runs.
+          </p>
+        </div>
+
+        <nav class="dev-links" aria-label="Developer and QA links">
+          <a class="allure-pill" data-config-href="allureUrl" href="./allure/" data-i18n="footer_allure">Allure 3 Test Report</a>
+          <a data-config-href="repoUrl" href="https://github.com/Jollfye/dow2-lss" target="_blank" rel="noopener noreferrer" data-i18n="footer_github">GitHub Repository</a>
+          <a href="https://github.com/Jollfye/dow2-lss/blob/main/docs/developer/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer" data-i18n="footer_arch">Architecture</a>
+          <a href="https://github.com/Jollfye/dow2-lss/blob/main/docs/developer/BUILD.md" target="_blank" rel="noopener noreferrer" data-i18n="footer_build">Native Build</a>
+          <a href="https://github.com/Jollfye/dow2-lss/blob/main/docs/developer/LAUNCHER_PACKAGE.md" target="_blank" rel="noopener noreferrer" data-i18n="footer_pkg">Launcher Packaging</a>
+          <a href="https://github.com/Jollfye/dow2-lss/blob/main/docs/developer/VERSION_ADAPTATION.md" target="_blank" rel="noopener noreferrer" data-i18n="footer_adapt">Version Adaptation</a>
+          <a href="https://github.com/Jollfye/dow2-lss/blob/main/docs/legal/PROVENANCE.md" target="_blank" rel="noopener noreferrer" data-i18n="footer_prov">Provenance</a>
+          <a href="https://github.com/Jollfye/dow2-lss/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n="footer_license">GPLv3 License</a>
+        </nav>
+      </div>
+
+      <div class="legal-row">
+        <span data-i18n="footer_legal">
+          Unofficial non-commercial fan project. Not affiliated with Games Workshop Limited, Relic Entertainment, SEGA Corporation, Valve, or the Final Stand Team. Requires a legal copy of Dawn of War II: Retribution.
+        </span>
+        <span>&copy; 2026 Last Stand Solo contributors (GPLv3)</span>
+      </div>
+    </div>
+  </footer>
+
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+    <div class="lightbox-shell">
+      <div class="lightbox-inner">
+        <div class="lightbox-bar">
+          <h2 id="lightbox-title" class="lightbox-title">Screenshot</h2>
+          <div class="lightbox-actions">
+            <button id="lightbox-prev" type="button" class="btn btn-sm btn-ghost" data-i18n="lb_prev">Prev</button>
+            <button id="lightbox-next" type="button" class="btn btn-sm btn-ghost" data-i18n="lb_next">Next</button>
+            <button id="lightbox-close" type="button" class="btn btn-sm btn-lss" data-i18n="lb_close">Close</button>
+          </div>
+        </div>
+        <div class="lightbox-stage">
+          <img id="lightbox-img" src="" alt="">
+        </div>
+        <p id="lightbox-caption" class="lightbox-caption"></p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

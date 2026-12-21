@@ -1,0 +1,298 @@
+if _G.LssFsSummonedVehiclesInstalled then return end
+_G.LssFsSummonedVehiclesInstalled = true
+
+local kAutonomousVehicleNames = {
+	["Looted Tank Protector"] = true,
+	["Chimera Protector"] = true,
+	["Deff Dread Protector"] = true,
+	["MekWagon Protector"] = true,
+	["Boss Wagon Protector"] = true,
+}
+
+local function LssFsIsVehicleSpawned(sgroup)
+	return sgroup ~= nil and SGroup_CountSpawned(sgroup) > 0
+end
+
+local function LssFsResolveVehiclePlayer(caster)
+	if Survive and Survive.Runtime and type(Survive.Runtime.ResolvePlayer) == "function" then
+		return Survive.Runtime.ResolvePlayer(caster)
+	end
+	if caster == nil then return nil end
+	local kind = scartype(caster)
+	if kind == ST_PLAYER then return caster end
+	if kind == ST_SQUAD or kind == ST_ENTITY then return Util_GetPlayerOwner(caster) end
+	if kind == ST_SGROUP and LssFsIsVehicleSpawned(caster) then return Util_GetPlayerOwner(caster) end
+	return nil
+end
+
+local function LssFsFindVehicleMinion(playerID, minionName)
+	if Survive and Survive.Runtime and type(Survive.Runtime.FindPlayerMinion) == "function" then
+		return Survive.Runtime.FindPlayerMinion(playerID, minionName)
+	end
+	if playerID == nil or not (Survive and type(Survive.players) == "table") then return nil end
+	for _, playerData in pairs(Survive.players) do
+		if type(playerData) == "table" and playerData.id == playerID and type(playerData.hero) == "table" then
+			local minionList = playerData.hero.minionList
+			local minion = type(minionList) == "table" and minionList[minionName] or nil
+			if type(minion) == "table" and LssFsIsVehicleSpawned(minion.sgroup) then
+				return minion
+			end
+		end
+	end
+	return nil
+end
+
+local function LssFsSafeAbilityId(blueprint)
+	if Survive and Survive.Runtime and type(Survive.Runtime.SafeAbilityId) == "function" then
+		return Survive.Runtime.SafeAbilityId(blueprint)
+	end
+	if type(blueprint) ~= "string" or blueprint == "" then return nil end
+	local ok, id = pcall(Util_GetAbilityID, blueprint)
+	if ok and id ~= nil then return id end
+	return nil
+end
+
+local function LssFsInterruptVehicleCombat(minion)
+	if type(Cmd_StopSquads) == "function" then
+		Cmd_StopSquads(minion.sgroup)
+	end
+	if type(minion.behavior) == "table" then
+		minion.behavior.stateWaitTime = 0
+	end
+	minion.lssAutoTargetPos = nil
+end
+
+local function LssFsIssueVehicleMoveOrder(caster, target, minionName)
+	local player = LssFsResolveVehiclePlayer(caster)
+	if player == nil or target == nil then return false end
+	local minion = LssFsFindVehicleMinion(Player_GetID(player), minionName)
+	if minion ~= nil then
+		LssFsInterruptVehicleCombat(minion)
+		Cmd_Move(minion.sgroup, target)
+		local now = World_GetGameTime()
+		minion.lssPlayerOrder = {
+			kind = "move",
+			target = Util_GetPosition(target),
+			issuedAt = now,
+			expireAt = now + 20,
+			sawActive = false,
+		}
+	end
+	return false
+end
+
+function Action_TankMoveToPosition(caster, target)
+	return LssFsIssueVehicleMoveOrder(caster, target, "Looted Tank Protector")
+end
+
+function Action_ChimeraMoveToPosition(caster, target)
+	return LssFsIssueVehicleMoveOrder(caster, target, "Chimera Protector")
+end
+
+function Action_BoomShotToPosition(caster, target)
+	local player = LssFsResolveVehiclePlayer(caster)
+	if player == nil or target == nil then return false end
+	local minion = LssFsFindVehicleMinion(Player_GetID(player), "Looted Tank Protector")
+	if minion ~= nil then
+		local boomId = LssFsSafeAbilityId("ability\\core\\race_ork\\survive\\tank_boomshot")
+		if boomId ~= nil then
+			LssFsInterruptVehicleCombat(minion)
+			Cmd_Ability(minion.sgroup, boomId, target, true)
+			local now = World_GetGameTime()
+			minion.lssPlayerOrder = {
+				kind = "boomshot",
+				target = Util_GetPosition(target),
+				issuedAt = now,
+				expireAt = now + 10,
+				sawActive = false,
+			}
+		end
+	end
+	return false
+end
+
+local function LssFsNearestVehicleEnemyPosition(enemyTeam, origin, radius)
+	local candidates = SGroup_CreateIfNotFound("lssfs_vehicle_nearby_enemies")
+	SGroup_Clear(candidates)
+	Team_GetAllSquadsNearMarker(enemyTeam, candidates, origin, radius)
+	SGroup_FilterInfiltrated(candidates, FILTER_REMOVE)
+	SGroup_FilterUnconscious(candidates, FILTER_REMOVE)
+
+	local nearest, nearestDistance = nil, radius
+	for i = 1, SGroup_CountSpawned(candidates) do
+		local squad = SGroup_GetSpawnedSquadAt(candidates, i)
+		if squad then
+			local pos = Util_GetPosition(squad)
+			local distance = World_DistancePointToPoint(origin, pos)
+			if distance <= nearestDistance then
+				nearest, nearestDistance = pos, distance
+			end
+		end
+	end
+	return nearest
+end
+
+local function LssFsUpdateVehiclePlayerOrder(self, now)
+	local order = self.lssPlayerOrder
+	if type(order) ~= "table" then return false end
+	local activeCmd = Util_GetActiveSquadCommand(self.sgroup)
+	local moving = SGroup_IsMoving(self.sgroup, ANY)
+
+	if order.kind == "move" then
+		if order.target ~= nil and World_DistancePointToPoint(Util_GetPosition(self.sgroup), order.target) <= 4.5 then
+			self.lssPlayerOrder = nil
+			return false
+		end
+		if moving or (SQUADSTATEID_Move ~= nil and activeCmd == SQUADSTATEID_Move) then
+			order.sawActive = true
+		end
+		local isIdle = not moving and (SQUADSTATEID_Idle == nil or activeCmd == SQUADSTATEID_Idle)
+		if now >= order.expireAt or ((order.sawActive or (now - order.issuedAt >= 1.5)) and isIdle) then
+			self.lssPlayerOrder = nil
+			return false
+		end
+		return true
+	end
+
+	if order.kind == "boomshot" then
+		local busy = (SQUADSTATEID_Ability ~= nil and activeCmd == SQUADSTATEID_Ability) or moving
+		if busy then
+			order.sawActive = true
+		end
+		local isIdle = not busy and (SQUADSTATEID_Idle == nil or activeCmd == SQUADSTATEID_Idle)
+		if now >= order.expireAt or (order.sawActive and not busy) or ((now - order.issuedAt >= 2.5) and isIdle) then
+			self.lssPlayerOrder = nil
+			return false
+		end
+		return true
+	end
+
+	self.lssPlayerOrder = nil
+	return false
+end
+
+local function LssFsVehicleAutonomousTick(self, params)
+	if not LssFsIsVehicleSpawned(self.sgroup) then return end
+	local now = World_GetGameTime()
+	if LssFsUpdateVehiclePlayerOrder(self, now) then
+		return
+	end
+	if SGroup_IsDoingAttack(self.sgroup, true, 3) then
+		self.lssAutoTargetPos = nil
+		return
+	end
+
+	local ownerGroup = (params and params.ownerGroup) or self.lssOwnerGroup or (type(self.owner) == "table" and self.owner.sgroup) or nil
+	local enemyTeam = Survive.Targeting.GetEnemyTeam(self)
+	local vehiclePos = Util_GetPosition(self.sgroup)
+	local ownerPos = LssFsIsVehicleSpawned(ownerGroup) and Util_GetPosition(ownerGroup) or nil
+	local enemyPos = LssFsNearestVehicleEnemyPosition(enemyTeam, vehiclePos, 35)
+	if not enemyPos and ownerPos then
+		enemyPos = LssFsNearestVehicleEnemyPosition(enemyTeam, ownerPos, 45)
+	end
+	if not enemyPos then
+		local found = Survive.Targeting.FindNearestEnemyInWorld(self, {})
+		if found and LssFsIsVehicleSpawned(found) then enemyPos = Util_GetPosition(found) end
+	end
+
+	if enemyPos then
+		local activeCmd = Util_GetActiveSquadCommand(self.sgroup)
+		local alreadyAttackMoving = SGroup_IsMoving(self.sgroup, ANY) and
+			(SQUADSTATEID_AttackMove ~= nil and activeCmd == SQUADSTATEID_AttackMove)
+		local sameGoal = self.lssAutoTargetPos ~= nil and
+			(now - (self.lssAutoOrderAt or 0) < 1.5) and
+			World_DistancePointToPoint(enemyPos, self.lssAutoTargetPos) <= 4
+		if not (alreadyAttackMoving and sameGoal) then
+			self.lssAutoTargetPos = enemyPos
+			self.lssAutoOrderAt = now
+			Cmd_AttackMove(self.sgroup, enemyPos)
+		end
+		return
+	end
+
+	if ownerPos then
+		local leash = (params and params.leash) or 14
+		if leash > 14 then leash = 14 end
+		if World_DistancePointToPoint(vehiclePos, ownerPos) > leash then
+			if not SGroup_IsMoving(self.sgroup, ANY) or
+				self.lssAutoTargetPos == nil or
+				World_DistancePointToPoint(ownerPos, self.lssAutoTargetPos) > 6 then
+				self.lssAutoTargetPos = ownerPos
+				self.lssAutoOrderAt = now
+				Cmd_Move(self.sgroup, ownerPos)
+			end
+		end
+	end
+end
+
+Survive = Survive or {}
+Survive.Behavior = Survive.Behavior or {}
+Survive.Behavior.SummonedVehicleAutonomous = {
+	["onInit"] = function(self, params)
+		if params and params.ownerGroup ~= nil and self.lssOwnerGroup == nil then
+			self.lssOwnerGroup = params.ownerGroup
+		end
+		if params and params.ownerUnit ~= nil and self.lssOwnerUnit == nil then
+			self.lssOwnerUnit = params.ownerUnit
+		end
+	end,
+	["idle"] = LssFsVehicleAutonomousTick,
+	["moving"] = LssFsVehicleAutonomousTick,
+	["combat"] = LssFsVehicleAutonomousTick,
+}
+Survive.Behavior.LootedTankAutonomous = Survive.Behavior.SummonedVehicleAutonomous
+
+if type(Survive.Unit) == "table" and type(Survive.Unit.Spawn) == "function" then
+	local _stockUnitSpawn = Survive.Unit.Spawn
+	function Survive.Unit:Spawn(position, behaviors, modifiers)
+		local unitName = type(self.data) == "table" and self.data.name or nil
+		if unitName ~= nil and kAutonomousVehicleNames[unitName] and
+			(type(behaviors) ~= "table" or type(behaviors[1]) ~= "table") then
+			behaviors = {
+				{
+					name = "SummonedVehicleAutonomous",
+					ownerGroup = self.lssOwnerGroup or (type(self.owner) == "table" and self.owner.sgroup) or nil,
+					ownerUnit = self.lssOwnerUnit or self.owner,
+					leash = 45,
+				},
+			}
+		end
+		return _stockUnitSpawn(self, position, behaviors, modifiers)
+	end
+end
+
+if not _G.LssFsMissionRuntimeInstalled then
+	local function LssFsStampVehicleOwner(fn, caster, target, unitName, ...)
+		if caster ~= nil and kAutonomousVehicleNames[unitName] and Survive and type(Survive.Unit) == "table" then
+			local entityId = Entity_GetGameID(caster)
+			local casterUnit = Survive.assets and Survive.assets.entities and Survive.assets.entities[entityId] or nil
+			local stockGetFromName = Survive.Unit.GetFromName
+			Survive.Unit.GetFromName = function(unitSelf, targetPlayer, requestedName, sender)
+				local unit = stockGetFromName(unitSelf, targetPlayer, requestedName, sender)
+				if requestedName == unitName and type(unit) == "table" then
+					unit.lssOwnerUnit = casterUnit
+					unit.lssOwnerGroup = casterUnit and casterUnit.sgroup or nil
+				end
+				return unit
+			end
+			local ok, result = pcall(fn, caster, target, unitName, ...)
+			Survive.Unit.GetFromName = stockGetFromName
+			if not ok then error(result) end
+			return result
+		end
+		return fn(caster, target, unitName, ...)
+	end
+
+	if type(Action_SpawnProtectorUnitForPlayer) == "function" then
+		local _prevSpawnProt = Action_SpawnProtectorUnitForPlayer
+		function Action_SpawnProtectorUnitForPlayer(caster, target, unitName, ...)
+			return LssFsStampVehicleOwner(_prevSpawnProt, caster, target, unitName, ...)
+		end
+	end
+	if type(Action_SpawnLimitedSquad) == "function" then
+		local _prevSpawnLim = Action_SpawnLimitedSquad
+		function Action_SpawnLimitedSquad(caster, target, unitName, ...)
+			return LssFsStampVehicleOwner(_prevSpawnLim, caster, target, unitName, ...)
+		end
+	end
+end
