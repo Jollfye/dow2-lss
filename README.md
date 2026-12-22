@@ -2,9 +2,11 @@
 
 # Last Stand Solo
 
-[Player Website](https://jollfye.github.io/dow2-lss/) · [Discord](https://discord.gg/8ZEjjFJNh2) · [Releases](https://github.com/Jollfye/dow2-lss/releases) · [Player Guide](docs/player/PLAYER_GUIDE.md) · [Allure Test Report](https://jollfye.github.io/dow2-lss/allure/) · [Report a Bug](https://github.com/Jollfye/dow2-lss/issues/new/choose) · [❤️ Ko-fi](https://ko-fi.com/jollfye)
+[Player Website](https://jollfye.github.io/dow2-lss/) · [YouTube Showcase](https://youtu.be/lV0b70jDQfM) · [Discord](https://discord.gg/8ZEjjFJNh2) · [Releases](https://github.com/Jollfye/dow2-lss/releases) · [Player Guide](docs/player/PLAYER_GUIDE.md) · [Allure Test Report](https://jollfye.github.io/dow2-lss/allure/) · [Report a Bug](https://github.com/Jollfye/dow2-lss/issues/new/choose) · [❤️ Ko-fi](https://ko-fi.com/jollfye)
 
 Last Stand Solo (**LSS**) extends *Warhammer 40,000: Dawn of War II - Retribution*'s The Last Stand with local `SOLO` play and configurable `AI` companions (`CUSTOM`, `RANDOM`, `EMPTY`, `OPEN`) for 1–3 human players while preserving stock `VANILLA` online compatibility. **LSSFS** brings the same `SOLO` and 1–3-player `AI` (`OPEN`) workflow to an existing Final Stand 0.81 installation while preserving stock `FINAL STAND` online compatibility.
+
+> **Watch the 1:44 Showcase Video:** [Dawn of War II: Last Stand Solo & AI Bots v1.0 on YouTube](https://youtu.be/lV0b70jDQfM) (SOLO mode, custom AI bots, Level 1–20 sandbox, 1-click co-op links, and Final Stand LSSFS combat).
 
 ```mermaid
 flowchart LR

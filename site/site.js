@@ -12,6 +12,8 @@
     playerGuideUrl: "https://github.com/Jollfye/dow2-lss/blob/main/docs/player/PLAYER_GUIDE.md",
     allureUrl: "./allure/",
     discordServerUrl: "https://discord.gg/8ZEjjFJNh2",
+    youtubeUrl: "https://youtu.be/lV0b70jDQfM",
+    youtubeEmbedUrl: "https://www.youtube-nocookie.com/embed/lV0b70jDQfM?autoplay=1&rel=0",
     fsDiscordUrl: "https://discord.gg/sHh8XpHWvm",
     fsPatreonUrl: "https://www.patreon.com/c/ScenarioGames",
     fsModdbUrl: "https://www.moddb.com/mods/final-stand-mod-for-dow2-retribution",
@@ -100,6 +102,23 @@
         if (lightbox && !lightbox.classList.contains("hidden")) {
           renderLightboxAt(activeIndex);
         }
+      });
+    }
+
+    // Privacy-friendly click-to-play YouTube facade (zero external requests on initial load)
+    const videoTrigger = document.getElementById("video-play-trigger");
+    if (videoTrigger) {
+      videoTrigger.addEventListener("click", function () {
+        const frame = videoTrigger.closest(".video-frame");
+        if (!frame) return;
+        const iframe = document.createElement("iframe");
+        iframe.setAttribute("src", SITE_CONFIG.youtubeEmbedUrl);
+        iframe.setAttribute("title", "Last Stand Solo v1.0 Showcase Video");
+        iframe.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share");
+        iframe.setAttribute("allowfullscreen", "");
+        iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+        frame.textContent = "";
+        frame.appendChild(iframe);
       });
     }
 
