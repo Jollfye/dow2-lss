@@ -149,7 +149,7 @@ std::wstring FormatLauncherVersionLine(const std::wstring& game_root,
                                        const wchar_t* mod_name,
                                        const char* mod_semver) {
     const std::wstring dow2_ver = ResolveDow2DisplayVersion(game_root);
-    const std::wstring semver = AsciiToWide(mod_semver && mod_semver[0] ? mod_semver : "1.0.0");
+    const std::wstring semver = AsciiToWide(mod_semver && mod_semver[0] ? mod_semver : "1.0.1");
     const std::wstring name = (mod_name && mod_name[0]) ? mod_name : L"LSS";
     const wchar_t* sep = L"  \u2022  ";
 

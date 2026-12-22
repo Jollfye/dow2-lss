@@ -1934,40 +1934,41 @@ TEST(OpenPartySyncModule, HelloCompatibilityAndWireRoundtrip) {
     };
 
     allure::step("Classify exact match, mod mismatch, older, and newer versions", [&]() {
+        const auto maj = static_cast<uint16_t>(lss::version::kMajor);
+        const auto min = static_cast<uint16_t>(lss::version::kMinor);
+        const auto pat = static_cast<uint16_t>(lss::version::kPatch);
         const HelloPayload exact = makeHello(
             static_cast<uint8_t>(lss::version::kProductProtoV2),
             static_cast<uint8_t>(lss::version::kProductLss),
-            static_cast<uint16_t>(lss::version::kMajor),
-            static_cast<uint16_t>(lss::version::kMinor),
-            static_cast<uint16_t>(lss::version::kPatch));
+            maj, min, pat);
         lss::test::CheckEq("Exact match returns Compatible",
                            static_cast<unsigned>(ComparePeerHelloCompat(exact)),
                            static_cast<unsigned>(lss::GuestModCompatStatus::Compatible));
         lss::test::CheckEq("LSSFS remote rejected as DifferentMod",
                            static_cast<unsigned>(ComparePeerHelloCompat(
-                               makeHello(2u, static_cast<uint8_t>(lss::version::kProductLssFs), 1u, 0u, 0u))),
+                               makeHello(2u, static_cast<uint8_t>(lss::version::kProductLssFs), maj, min, pat))),
                            static_cast<unsigned>(lss::GuestModCompatStatus::DifferentMod));
         lss::test::CheckEq("Older 0.9.9 classified VersionOlder",
                            static_cast<unsigned>(ComparePeerHelloCompat(makeHello(2u, 1u, 0u, 9u, 9u))),
                            static_cast<unsigned>(lss::GuestModCompatStatus::VersionOlder));
         lss::test::CheckEq("Older proto 1 classified VersionOlder",
-                           static_cast<unsigned>(ComparePeerHelloCompat(makeHello(1u, 1u, 1u, 0u, 0u))),
+                           static_cast<unsigned>(ComparePeerHelloCompat(makeHello(1u, 1u, maj, min, pat))),
                            static_cast<unsigned>(lss::GuestModCompatStatus::VersionOlder));
-        lss::test::CheckEq("Newer patch 1.0.1 classified VersionNewer",
-                           static_cast<unsigned>(ComparePeerHelloCompat(makeHello(2u, 1u, 1u, 0u, 1u))),
+        lss::test::CheckEq("Newer patch classified VersionNewer",
+                           static_cast<unsigned>(ComparePeerHelloCompat(makeHello(2u, 1u, maj, min, static_cast<uint16_t>(pat + 1u)))),
                            static_cast<unsigned>(lss::GuestModCompatStatus::VersionNewer));
-        lss::test::CheckEq("Newer minor 1.1.0 classified VersionNewer",
-                           static_cast<unsigned>(ComparePeerHelloCompat(makeHello(2u, 1u, 1u, 1u, 0u))),
+        lss::test::CheckEq("Newer minor classified VersionNewer",
+                           static_cast<unsigned>(ComparePeerHelloCompat(makeHello(2u, 1u, maj, static_cast<uint16_t>(min + 1u), 0u))),
                            static_cast<unsigned>(lss::GuestModCompatStatus::VersionNewer));
-        lss::test::CheckEq("Newer major 2.0.0 classified VersionNewer",
-                           static_cast<unsigned>(ComparePeerHelloCompat(makeHello(2u, 1u, 2u, 0u, 0u))),
+        lss::test::CheckEq("Newer major classified VersionNewer",
+                           static_cast<unsigned>(ComparePeerHelloCompat(makeHello(2u, 1u, static_cast<uint16_t>(maj + 1u), 0u, 0u))),
                            static_cast<unsigned>(lss::GuestModCompatStatus::VersionNewer));
         lss::test::CheckEq("Newer proto 3 classified VersionNewer",
-                           static_cast<unsigned>(ComparePeerHelloCompat(makeHello(3u, 1u, 1u, 0u, 0u))),
+                           static_cast<unsigned>(ComparePeerHelloCompat(makeHello(3u, 1u, maj, min, pat))),
                            static_cast<unsigned>(lss::GuestModCompatStatus::VersionNewer));
         lss::test::CheckEq("Proto v3 against expected v3 is Compatible",
                            static_cast<unsigned>(ComparePeerHelloCompat(
-                               makeHello(3u, lss::version::kProductThirdVariant, 1u, 0u, 0u),
+                               makeHello(3u, lss::version::kProductThirdVariant, maj, min, pat),
                                lss::version::kProductThirdVariant, lss::version::kProductProtoV3)),
                            static_cast<unsigned>(lss::GuestModCompatStatus::Compatible));
     });
@@ -2883,6 +2884,9 @@ TEST(OpenPartySyncIntegration, HelloLifecycleModeSwitchAndMultiProductExchange) 
     });
 
     allure::step("Verify HelloAck status classification, heartbeat, mode switch, and 1-human reset", [&]() {
+        const auto maj = static_cast<uint16_t>(lss::version::kMajor);
+        const auto min = static_cast<uint16_t>(lss::version::kMinor);
+        const auto pat = static_cast<uint16_t>(lss::version::kPatch);
         uint8_t ackBuf[128] = {};
         const struct {
             HelloPayload p;
@@ -2891,9 +2895,9 @@ TEST(OpenPartySyncIntegration, HelloLifecycleModeSwitchAndMultiProductExchange) 
             const char* msg;
         } ackCases[] = {
             {makeHello(2u, 1u, 0u, 9u, 0u), lss::GuestModCompatStatus::VersionOlder, false, "HelloAck 0.9.0 -> VersionOlder"},
-            {makeHello(2u, 1u, 1u, 0u, 1u), lss::GuestModCompatStatus::VersionNewer, false, "HelloAck 1.0.1 -> VersionNewer"},
-            {makeHello(2u, 2u, 1u, 0u, 0u), lss::GuestModCompatStatus::DifferentMod, false, "HelloAck LSSFS -> DifferentMod"},
-            {makeHello(2u, 1u, 1u, 0u, 0u, LSS_MODE_AI, 1u), lss::GuestModCompatStatus::Compatible, true, "HelloAck peerEditing -> editing"},
+            {makeHello(2u, 1u, maj, min, static_cast<uint16_t>(pat + 1u)), lss::GuestModCompatStatus::VersionNewer, false, "HelloAck newer patch -> VersionNewer"},
+            {makeHello(2u, 2u, maj, min, pat), lss::GuestModCompatStatus::DifferentMod, false, "HelloAck LSSFS -> DifferentMod"},
+            {makeHello(2u, 1u, maj, min, pat, LSS_MODE_AI, 1u), lss::GuestModCompatStatus::Compatible, true, "HelloAck peerEditing -> editing"},
         };
         for (const auto& ac : ackCases) {
             const size_t n = EncodeHelloPacket(kOpHelloAck, ac.p, hostParty.partyUidLo, hostParty.partyUidHi,

@@ -11,7 +11,7 @@ namespace lss::game_state {
 
 namespace {
 const char kDllName[] = "LSS.dll";
-const char kVersion[] = "1.0.0";
+const char kVersion[] = "1.0.1";
 } // namespace
 
 static bool GameStateInitWithPolicy(const void* dll_instance,

@@ -189,9 +189,9 @@ TEST_F(LauncherDescriptorFixture, ReadsModuleDescriptorsAndFormatsVersionBanner)
                     WideToUtf8(fsVer), std::string(LSS_PINNED_FINAL_STAND_VERSION));
             CheckTrue("Missing descriptor returns empty string", missingVer.empty());
             CheckTrue("LSS banner matches expected format",
-                      lssLine == L"DoW II 3.19  \u2022  LSS 1.0.0");
+                      lssLine == L"DoW II 3.19  \u2022  LSS 1.0.1");
             CheckTrue("LSSFS banner includes Final Stand version",
-                      fsLine == L"DoW II 3.19  \u2022  Final Stand " LSS_PINNED_FINAL_STAND_VERSION_W L"  \u2022  LSSFS 1.0.0");
+                      fsLine == L"DoW II 3.19  \u2022  Final Stand " LSS_PINNED_FINAL_STAND_VERSION_W L"  \u2022  LSSFS 1.0.1");
         });
     });
 

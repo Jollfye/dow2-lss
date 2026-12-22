@@ -43,7 +43,7 @@ constexpr UINT kGameSessionPollMs = 1000;
 constexpr UINT kAnimationFrameMs = 33;
 constexpr int kDefaultWidth = 768;
 constexpr int kDefaultHeight = 640;
-constexpr int kMinWidth = 668;
+constexpr int kMinWidth = 720;
 constexpr int kMinHeight = 598;
 constexpr int kHeroHeight = 186;
 constexpr int kJoinPanelTop = 302;
@@ -53,6 +53,7 @@ constexpr int kEmberCount = 28;
 constexpr unsigned kBannerResourceId = 201;
 
 constexpr wchar_t kKofiUrl[] = L"https://ko-fi.com/jollfye";
+constexpr wchar_t kDiscordUrl[] = L"https://discord.gg/8ZEjjFJNh2";
 constexpr wchar_t kWebsiteUrl[] = L"https://jollfye.github.io/dow2-lss/";
 constexpr wchar_t kFsPatreonUrl[] = L"https://www.patreon.com/c/ScenarioGames";
 constexpr wchar_t kFsDiscordUrl[] = L"https://discord.gg/sHh8XpHWvm";
@@ -69,6 +70,7 @@ enum ControlId {
     kRemove,
     kLanguage,
     kKofi,
+    kDiscord,
     kWebsite,
     kFsPatreon,
     kFsDiscord
@@ -82,6 +84,7 @@ enum ButtonSlot {
     kBtnReinstall,
     kBtnRemove,
     kBtnKofi,
+    kBtnDiscord,
     kBtnWebsite,
     kBtnFsPatreon,
     kBtnFsDiscord,
@@ -89,7 +92,7 @@ enum ButtonSlot {
 };
 
 bool IsLinkButtonId(int id) {
-    return id == kKofi || id == kWebsite || id == kFsPatreon || id == kFsDiscord;
+    return id == kKofi || id == kDiscord || id == kWebsite || id == kFsPatreon || id == kFsDiscord;
 }
 
 void OpenExternalUrl(HWND owner, const wchar_t* url) {
@@ -117,6 +120,7 @@ struct WindowText {
     const wchar_t* browse_title;
     const wchar_t* browse_error;
     const wchar_t* kofi_button;
+    const wchar_t* discord_button;
     const wchar_t* website_button;
     const wchar_t* fs_patreon_button;
     const wchar_t* fs_discord_button;
@@ -130,7 +134,7 @@ constexpr WindowText kWindowText[] = {
      L"Apply the new game folder to continue.",
      L"Choose the Dawn of War II: Retribution game folder",
      L"Windows could not open the game folder picker.",
-     L"Support on Ko-fi", L"Website", L"FS Patreon", L"FS Discord"},
+     L"Support on Ko-fi", L"Discord", L"Website", L"FS Patreon", L"FS Discord"},
     {L"Русский", L"Язык", L"Папка игры", L"Обзор…", L"Применить",
      L"Войти в лобби", L"Вставьте ссылку-приглашение или 8-символьный код…", L"&Войти",
      L"Установить", L"Обновить", L"Играть", L"Отмена",
@@ -138,7 +142,7 @@ constexpr WindowText kWindowText[] = {
      L"Подтвердите новую папку игры.",
      L"Выберите папку игры Dawn of War II: Retribution",
      L"Windows не удалось открыть окно выбора папки игры.",
-     L"Поддержать на Ko-fi", L"Сайт", L"FS Patreon", L"FS Discord"},
+     L"Поддержать на Ko-fi", L"Discord", L"Сайт", L"FS Patreon", L"FS Discord"},
     {L"Français", L"Langue", L"Dossier du jeu", L"Parcourir…", L"Valider",
      L"Rejoindre un salon", L"Collez le lien d’invitation ou le code à 8 caractères…", L"&Rejoindre",
      L"Installer", L"Mettre à jour", L"Jouer", L"Annuler",
@@ -146,7 +150,7 @@ constexpr WindowText kWindowText[] = {
      L"Validez le nouveau dossier du jeu pour continuer.",
      L"Choisir le dossier de Dawn of War II: Retribution",
      L"Windows n’a pas pu ouvrir la fenêtre de sélection du dossier.",
-     L"Soutenir sur Ko-fi", L"Site web", L"FS Patreon", L"FS Discord"},
+     L"Soutenir sur Ko-fi", L"Discord", L"Site web", L"FS Patreon", L"FS Discord"},
     {L"Deutsch", L"Sprache", L"Spielordner", L"Durchsuchen…", L"Übernehmen",
      L"Lobby beitreten", L"Einladungslink oder 8-stelligen Code einfügen…", L"&Beitreten",
      L"Installieren", L"Aktualisieren", L"Spielen", L"Abbrechen",
@@ -154,7 +158,7 @@ constexpr WindowText kWindowText[] = {
      L"Übernimm den neuen Spielordner, um fortzufahren.",
      L"Spielordner von Dawn of War II: Retribution auswählen",
      L"Windows konnte die Ordnerauswahl nicht öffnen.",
-     L"Auf Ko-fi unterstützen", L"Website", L"FS Patreon", L"FS Discord"},
+     L"Auf Ko-fi unterstützen", L"Discord", L"Website", L"FS Patreon", L"FS Discord"},
     {L"Español", L"Idioma", L"Carpeta del juego", L"Examinar…", L"Aplicar",
      L"Unirse a la sala", L"Pega el enlace de invitación o el código de 8 caracteres…", L"&Unirse",
      L"Instalar", L"Actualizar", L"Jugar", L"Cancelar",
@@ -162,7 +166,7 @@ constexpr WindowText kWindowText[] = {
      L"Aplica la nueva carpeta del juego para continuar.",
      L"Elegir la carpeta de Dawn of War II: Retribution",
      L"Windows no pudo abrir el selector de carpetas.",
-     L"Apoyar en Ko-fi", L"Sitio web", L"FS Patreon", L"FS Discord"},
+     L"Apoyar en Ko-fi", L"Discord", L"Sitio web", L"FS Patreon", L"FS Discord"},
     {L"Italiano", L"Lingua", L"Cartella del gioco", L"Sfoglia…", L"Applica",
      L"Unisciti alla lobby", L"Incolla il link d’invito o il codice di 8 caratteri…", L"&Unisciti",
      L"Installa", L"Aggiorna", L"Gioca", L"Annulla",
@@ -170,7 +174,7 @@ constexpr WindowText kWindowText[] = {
      L"Applica la nuova cartella del gioco per continuare.",
      L"Scegli la cartella di Dawn of War II: Retribution",
      L"Windows non ha potuto aprire la finestra di selezione della cartella.",
-     L"Supporta su Ko-fi", L"Sito web", L"FS Patreon", L"FS Discord"},
+     L"Supporta su Ko-fi", L"Discord", L"Sito web", L"FS Patreon", L"FS Discord"},
     {L"Čeština", L"Jazyk", L"Složka hry", L"Procházet…", L"Použít",
      L"Připojit se do lobby", L"Vlož odkaz na pozvánku nebo 8znakový kód…", L"&Připojit",
      L"Nainstalovat", L"Aktualizovat", L"Hrát", L"Zrušit",
@@ -178,7 +182,7 @@ constexpr WindowText kWindowText[] = {
      L"Potvrď novou složku hry.",
      L"Vyber složku hry Dawn of War II: Retribution",
      L"Windows nemohl otevřít dialog pro výběr složky hry.",
-     L"Podpořit na Ko-fi", L"Web", L"FS Patreon", L"FS Discord"},
+     L"Podpořit na Ko-fi", L"Discord", L"Web", L"FS Patreon", L"FS Discord"},
     {L"繁體中文", L"語言", L"遊戲資料夾", L"瀏覽…", L"套用",
      L"加入大廳", L"貼上邀請連結或 8 位代碼…", L"加入(&J)",
      L"安裝", L"更新", L"開始遊戲", L"取消",
@@ -186,7 +190,7 @@ constexpr WindowText kWindowText[] = {
      L"請套用新的遊戲資料夾以繼續。",
      L"選擇 Dawn of War II: Retribution 的遊戲資料夾",
      L"Windows 無法開啟資料夾選擇視窗。",
-     L"前往 Ko-fi 贊助", L"官方網站", L"FS Patreon", L"FS Discord"},
+     L"前往 Ko-fi 贊助", L"Discord", L"官方網站", L"FS Patreon", L"FS Discord"},
     {L"Polski", L"Język", L"Folder gry", L"Przeglądaj…", L"Zastosuj",
      L"Dołącz do lobby", L"Wklej link z zaproszeniem lub 8-znakowy kod…", L"&Dołącz",
      L"Zainstaluj", L"Zaktualizuj", L"Graj", L"Anuluj",
@@ -194,7 +198,7 @@ constexpr WindowText kWindowText[] = {
      L"Zatwierdź nowy folder gry, aby kontynuować.",
      L"Wybierz folder gry Dawn of War II: Retribution",
      L"System Windows nie mógł otworzyć okna wyboru folderu.",
-     L"Wesprzyj na Ko-fi", L"Strona WWW", L"FS Patreon", L"FS Discord"},
+     L"Wesprzyj na Ko-fi", L"Discord", L"Strona WWW", L"FS Patreon", L"FS Discord"},
     {L"Magyar", L"Nyelv", L"Játékmappa", L"Tallózás…", L"Alkalmaz",
      L"Csatlakozás lobbihoz", L"Illeszd be a meghívólinket vagy a 8 karakteres kódot…", L"&Csatlakozás",
      L"Telepítés", L"Frissítés", L"Játék", L"Mégse",
@@ -202,7 +206,7 @@ constexpr WindowText kWindowText[] = {
      L"A folytatáshoz alkalmazd az új játékmappát.",
      L"Válaszd ki a Dawn of War II: Retribution játékmappáját",
      L"A Windows nem tudta megnyitni a mappaválasztót.",
-     L"Támogatás Ko-fi-n", L"Weboldal", L"FS Patreon", L"FS Discord"},
+     L"Támogatás Ko-fi-n", L"Discord", L"Weboldal", L"FS Patreon", L"FS Discord"},
 };
 constexpr size_t kLanguageCount = sizeof(kWindowText) / sizeof(kWindowText[0]);
 static_assert(kLanguageCount == static_cast<size_t>(LauncherLanguage::Hungarian) + 1);
@@ -478,7 +482,7 @@ void DrawLinkButtonIcon(Gdiplus::Graphics& g, int ctl_id, float ix, float iy, fl
         return;
     }
 
-    if (ctl_id == kFsDiscord) {
+    if (ctl_id == kDiscord || ctl_id == kFsDiscord) {
         Gdiplus::SolidBrush fill(Argb(255, icon_color));
         Gdiplus::GraphicsPath clyde;
         clyde.AddLine(px(6.2f), py(5.8f), px(9.2f), py(5.0f));
@@ -568,7 +572,7 @@ struct LauncherWindow::Impl {
     LauncherWindow view;
     HWND window{};
     HWND language{}, folder{}, browse{}, apply{}, join_input{}, join_button{}, primary{}, reinstall{}, remove_settings{}, remove{};
-    HWND kofi{}, website{}, fs_patreon{}, fs_discord{}, tooltip{};
+    HWND kofi{}, discord{}, website{}, fs_patreon{}, fs_discord{}, tooltip{};
     HFONT body_font{}, bold_font{}, button_font{}, button_bold_font{}, link_font{}, badge_font{}, subtitle_font{}, title_font{};
     HICON large_icon{}, small_icon{}, emblem_icon{};
     int dpi{SystemDpi()};
@@ -764,6 +768,7 @@ struct LauncherWindow::Impl {
         case kReinstall: return kBtnReinstall;
         case kRemove: return kBtnRemove;
         case kKofi: return kBtnKofi;
+        case kDiscord: return kBtnDiscord;
         case kWebsite: return kBtnWebsite;
         case kFsPatreon: return kBtnFsPatreon;
         case kFsDiscord: return kBtnFsDiscord;
@@ -780,6 +785,7 @@ struct LauncherWindow::Impl {
         case kBtnReinstall: return reinstall;
         case kBtnRemove: return remove;
         case kBtnKofi: return kofi;
+        case kBtnDiscord: return discord;
         case kBtnWebsite: return website;
         case kBtnFsPatreon: return fs_patreon;
         case kBtnFsDiscord: return fs_discord;
@@ -809,12 +815,13 @@ struct LauncherWindow::Impl {
         remove_settings = Control(L"BUTTON", L"", BS_AUTOCHECKBOX | WS_TABSTOP, kRemoveSettings);
         remove = Control(L"BUTTON", L"", kButtonStyle, kRemove);
         kofi = Control(L"BUTTON", L"", kButtonStyle, kKofi);
+        discord = Control(L"BUTTON", L"", kButtonStyle, kDiscord);
         website = Control(L"BUTTON", L"", kButtonStyle, kWebsite);
         fs_patreon = Control(L"BUTTON", L"", kButtonStyle, kFsPatreon);
         fs_discord = Control(L"BUTTON", L"", kButtonStyle, kFsDiscord);
         if (!language || !folder || !browse || !apply || !join_input || !join_button ||
             !primary || !reinstall || !remove_settings || !remove ||
-            !kofi || !website || !fs_patreon || !fs_discord) return false;
+            !kofi || !discord || !website || !fs_patreon || !fs_discord) return false;
 
         if (!SetWindowSubclass(remove_settings, SettingsCheckboxProc, 1u, reinterpret_cast<DWORD_PTR>(this)))
             return false;
@@ -824,7 +831,7 @@ struct LauncherWindow::Impl {
             return false;
         const HWND buttons[kBtnCount] = {
             browse, apply, join_button, primary, reinstall, remove,
-            kofi, website, fs_patreon, fs_discord
+            kofi, discord, website, fs_patreon, fs_discord
         };
         for (int i = 0; i < kBtnCount; ++i) {
             if (!SetWindowSubclass(buttons[i], TrackedButtonProc, 20u + static_cast<UINT_PTR>(i),
@@ -853,7 +860,7 @@ struct LauncherWindow::Impl {
 
         const HWND controls[]{language, folder, browse, apply, join_input, join_button,
                               primary, reinstall, remove_settings, remove,
-                              kofi, website, fs_patreon, fs_discord};
+                              kofi, discord, website, fs_patreon, fs_discord};
         for (HWND control : controls) {
             HFONT font = body_font ? body_font : static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
             SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
@@ -879,6 +886,7 @@ struct LauncherWindow::Impl {
                 SendMessageW(tooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&ti));
             };
             add_tip(kofi, kKofiUrl);
+            add_tip(discord, kDiscordUrl);
             add_tip(website, kWebsiteUrl);
             add_tip(fs_patreon, kFsPatreonUrl);
             add_tip(fs_discord, kFsDiscordUrl);
@@ -946,7 +954,6 @@ struct LauncherWindow::Impl {
         const int remove_left = width - 28 - remove_w;
         const int link_top = height - 41;
         const int link_h = 30;
-        const int gap = 10;
         auto move = [this](HWND control, int left, int top, int control_width, int control_height) {
             MoveWindow(control, Scale(left), Scale(top), Scale(control_width), Scale(control_height), TRUE);
         };
@@ -961,21 +968,43 @@ struct LauncherWindow::Impl {
         move(remove, remove_left, action_top, remove_w, 42);
         move(remove_settings, remove_left, height - 78, remove_w, 22);
 
-        const int kofi_w = MeasureLinkButtonWidth(kofi, bold_font, 132);
-        const int web_w = MeasureLinkButtonWidth(website, link_font, 88);
-        move(kofi, 28, link_top, kofi_w, link_h);
-        move(website, 28 + kofi_w + gap, link_top, web_w, link_h);
+        int link_gap = 8;
+        int kofi_w = MeasureLinkButtonWidth(kofi, bold_font, 132);
+        int discord_w = MeasureLinkButtonWidth(discord, link_font, 88);
+        int web_w = MeasureLinkButtonWidth(website, link_font, 88);
         const bool show_fs = state.theme == LauncherTheme::FinalStand;
         ShowWindow(fs_patreon, show_fs ? SW_SHOW : SW_HIDE);
         ShowWindow(fs_discord, show_fs ? SW_SHOW : SW_HIDE);
         EnableWindow(fs_patreon, show_fs ? TRUE : FALSE);
         EnableWindow(fs_discord, show_fs ? TRUE : FALSE);
         if (show_fs) {
-            const int patreon_w = MeasureLinkButtonWidth(fs_patreon, link_font, 108);
-            const int discord_w = MeasureLinkButtonWidth(fs_discord, link_font, 108);
-            const int discord_left = width - 28 - discord_w;
-            move(fs_discord, discord_left, link_top, discord_w, link_h);
-            move(fs_patreon, discord_left - gap - patreon_w, link_top, patreon_w, link_h);
+            int patreon_w = MeasureLinkButtonWidth(fs_patreon, link_font, 104);
+            int fs_discord_w = MeasureLinkButtonWidth(fs_discord, link_font, 104);
+            const int avail = max(1, width - 56);
+            int sum = kofi_w + discord_w + web_w + patreon_w + fs_discord_w + 4 * link_gap;
+            if (sum > avail) {
+                link_gap = 6;
+                sum = kofi_w + discord_w + web_w + patreon_w + fs_discord_w + 4 * link_gap;
+            }
+            if (sum > avail) {
+                const int target_sum = max(300, avail - 4 * link_gap);
+                const int raw_sum = max(1, kofi_w + discord_w + web_w + patreon_w + fs_discord_w);
+                kofi_w = max(60, MulDiv(kofi_w, target_sum, raw_sum));
+                discord_w = max(60, MulDiv(discord_w, target_sum, raw_sum));
+                web_w = max(60, MulDiv(web_w, target_sum, raw_sum));
+                patreon_w = max(60, MulDiv(patreon_w, target_sum, raw_sum));
+                fs_discord_w = max(60, target_sum - (kofi_w + discord_w + web_w + patreon_w));
+            }
+            move(kofi, 28, link_top, kofi_w, link_h);
+            move(discord, 28 + kofi_w + link_gap, link_top, discord_w, link_h);
+            move(website, 28 + kofi_w + link_gap + discord_w + link_gap, link_top, web_w, link_h);
+            const int fs_discord_left = width - 28 - fs_discord_w;
+            move(fs_discord, fs_discord_left, link_top, fs_discord_w, link_h);
+            move(fs_patreon, fs_discord_left - link_gap - patreon_w, link_top, patreon_w, link_h);
+        } else {
+            move(kofi, 28, link_top, kofi_w, link_h);
+            move(discord, 28 + kofi_w + link_gap, link_top, discord_w, link_h);
+            move(website, 28 + kofi_w + link_gap + discord_w + link_gap, link_top, web_w, link_h);
         }
 
         RECT client_px{};
@@ -1022,6 +1051,7 @@ struct LauncherWindow::Impl {
         EnableWindow(remove, can_act && state.can_remove);
         EnableWindow(remove_settings, can_act && state.can_remove);
         EnableWindow(kofi, TRUE);
+        EnableWindow(discord, TRUE);
         EnableWindow(website, TRUE);
         const bool show_fs = state.theme == LauncherTheme::FinalStand;
         EnableWindow(fs_patreon, show_fs ? TRUE : FALSE);
@@ -1048,6 +1078,7 @@ struct LauncherWindow::Impl {
         SetWindowTextW(remove, text.remove);
         SetWindowTextW(remove_settings, text.remove_settings);
         SetWindowTextW(kofi, text.kofi_button);
+        SetWindowTextW(discord, text.discord_button);
         SetWindowTextW(website, text.website_button);
         SetWindowTextW(fs_patreon, text.fs_patreon_button);
         SetWindowTextW(fs_discord, text.fs_discord_button);
@@ -1562,6 +1593,7 @@ struct LauncherWindow::Impl {
         const bool is_danger = item.CtlID == kRemove || is_cancel_primary;
         const bool is_link = IsLinkButtonId(static_cast<int>(item.CtlID));
         const bool is_kofi = item.CtlID == kKofi;
+        const bool is_discord = item.CtlID == kDiscord;
         const bool is_fs_patreon = item.CtlID == kFsPatreon;
         const bool is_fs_discord = item.CtlID == kFsDiscord;
         const bool pressed = (item.itemState & ODS_SELECTED) != 0;
@@ -1602,7 +1634,7 @@ struct LauncherWindow::Impl {
             edge = pressed ? RGB(204, 108, 64) : BlendRgb(RGB(228, 126, 76), RGB(255, 166, 114), hover);
             fg = RGB(246, 234, 224);
             icon_color = RGB(255, 132, 90);
-        } else if (is_fs_discord && !HighContrast()) {
+        } else if ((is_discord || is_fs_discord) && !HighContrast()) {
             bg_top = pressed ? RGB(17, 21, 40) : BlendRgb(RGB(35, 42, 74), RGB(56, 68, 122), hover);
             bg_bot = pressed ? RGB(12, 15, 30) : BlendRgb(RGB(17, 21, 40), RGB(28, 35, 66), hover);
             edge = pressed ? RGB(96, 114, 204) : BlendRgb(RGB(114, 134, 232), RGB(156, 172, 255), hover);
@@ -2116,6 +2148,7 @@ struct LauncherWindow::Impl {
         if (event == BN_CLICKED && IsLinkButtonId(id)) {
             switch (id) {
             case kKofi: OpenExternalUrl(window, kKofiUrl); break;
+            case kDiscord: OpenExternalUrl(window, kDiscordUrl); break;
             case kWebsite: OpenExternalUrl(window, kWebsiteUrl); break;
             case kFsPatreon:
                 if (state.theme == LauncherTheme::FinalStand) OpenExternalUrl(window, kFsPatreonUrl);

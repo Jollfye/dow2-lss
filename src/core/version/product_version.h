@@ -5,8 +5,8 @@ namespace lss::version {
 
 inline constexpr unsigned kMajor = 1u;
 inline constexpr unsigned kMinor = 0u;
-inline constexpr unsigned kPatch = 0u;
-inline constexpr char kSemVer[] = "1.0.0";
+inline constexpr unsigned kPatch = 1u;
+inline constexpr char kSemVer[] = "1.0.1";
 
 inline constexpr unsigned kProductLss = 1u;
 inline constexpr unsigned kProductLssFs = 2u;
