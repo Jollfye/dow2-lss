@@ -29,7 +29,7 @@ This runs the standalone receiver, the portable Final Stand scenario and the sam
 
 | Area | Tools | Coverage |
 | --- | --- | --- |
-| `Native` | CMake 3.21+, CTest, Ninja, i686 MinGW-w64 GCC and binutils | Registered CTests (`39` by default: `38` native C++ suites = `806` cases plus `lua_mission_suites` = `86` embedded Lua cases when `LSS_ENABLE_ALLURE=ON`, plus conditional `final_stand_host_equipment_roster` = `16` cases when `-DLSS_FINAL_STAND_ROSTER_DIR` is supplied), or the subset named by `-NativeTest` |
+| `Native` | CMake 3.21+, CTest, Ninja, i686 MinGW-w64 GCC and binutils | Registered CTests (`40` by default: `39` native C++ suites = `821` cases plus `lua_mission_suites` = `86` embedded Lua cases when `LSS_ENABLE_ALLURE=ON`, plus conditional `final_stand_host_equipment_roster` = `16` cases when `-DLSS_FINAL_STAND_ROSTER_DIR` is supplied), or the subset named by `-NativeTest` |
 | `Packaging` | Python 3.10+ (optional `-GameExe` and `-CapstonePath`) | `14` pytest packaging suites (`103` parameterized cases); with `-GameExe`, also checks `DOW2.exe` byte pins and negative controls |
 | `Binaries` | Python 3.10+ and `-BuiltArtifactsDir` (optional `-AllowMissingBinaries`) | Verifies built `LSS.dll`, `LssLauncher.exe`, `LSSFS.dll` and `LssFsLauncher.exe` (x86 PE32, no MinGW runtime DLLs, System32-only imports, exports); `-AllowMissingBinaries` lets you validate a partial build (e.g. only `LSS` or only `LSSFS`) |
 | `Assets` | Python 3.10+, CMake, Node.js, FFDec, JDK 21, optional `Archive.exe` | Local game-input chain: art/cell tables, unified resource generator, matchmaking/hero/party/inventory movies and `LSS.sga` archive (supports `--allure-results-dir` / `LSS_ALLURE_RESULTS_DIR` emission) |

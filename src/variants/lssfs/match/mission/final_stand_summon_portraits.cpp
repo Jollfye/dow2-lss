@@ -41,6 +41,12 @@ const unsigned char kSquadUiExtIconLoadBytes[29] = {
     0x68, 0x74, 0x5D, 0x08, 0x01, 0x68, 0xD0, 0x08, 0x0D, 0x01, 0x53, 0xFF,
     0x15, 0x64, 0x83, 0xF8, 0x00
 };
+const unsigned kSquadUiExtDecoratorLoadVa = 0x007FFB36u;
+const unsigned char kSquadUiExtDecoratorLoadBytes[29] = {
+    0x68, 0x00, 0x01, 0x00, 0x00, 0x8D, 0x8E, 0x78, 0x03, 0x00, 0x00, 0x51,
+    0x68, 0x74, 0x5D, 0x08, 0x01, 0x68, 0xDC, 0x08, 0x0D, 0x01, 0x53, 0xFF,
+    0x15, 0x64, 0x83, 0xF8, 0x00
+};
 const unsigned kSquadUiExtVtableStoreVa = 0x00800D56u;
 const unsigned char kSquadUiExtVtableStoreBytes[6] = {
     0xC7, 0x06, 0xF8, 0x34, 0x0D, 0x01
@@ -60,6 +66,8 @@ constexpr unsigned kSquadUiExtVtableVa = 0x010D34F8u;
 constexpr unsigned kSquadUiExtSize = 0x5B0u;
 constexpr unsigned kSquadUiExtIconNameOffset = 0x278u;
 constexpr unsigned kSquadUiExtIconNameCapacity = 0x100u;
+constexpr unsigned kSquadUiExtDecoratorNameOffset = 0x378u;
+constexpr unsigned kSquadUiExtDecoratorNameCapacity = 0x100u;
 constexpr unsigned kSquadUiExtTextureRootOffset = 0x47Cu;
 constexpr unsigned kSquadUiExtChapterOverridesBeginOffset = 0x5A4u;
 constexpr unsigned kSquadUiExtChapterOverridesEndOffset = 0x5A8u;
@@ -98,10 +106,13 @@ constexpr unsigned kPbgLoadedOffset = 0x55u;
 constexpr unsigned kMaxBagProperties = 64u;
 
 constexpr SummonPortraitOverride kSummonPortraitOverrides[] = {
-    {"sbps\\core\\race_necron\\survive\\necron_nightbringer", "necron_overlord", "fs_nightbringer"},
-    {"sbps\\core\\race_tau\\kroot_protector", "eld_banshee", "tau_kroot"},
-    {"sbps\\core\\race_necron\\survive\\immortals", "necron_flayedone", "necron_immortal"},
-    {"sbps\\core\\race_necron\\survive\\warriors", "necron_flayedone", "necron_warrior"},
+    {"sbps\\core\\race_necron\\survive\\necron_nightbringer", "necron_overlord", "fs_nightbringer", nullptr, nullptr},
+    {"sbps\\core\\race_tau\\kroot_protector", "eld_banshee", "tau_kroot", nullptr, nullptr},
+    {"sbps\\core\\race_necron\\survive\\immortals", "necron_flayedone", "necron_immortal", nullptr, nullptr},
+    {"sbps\\core\\race_necron\\survive\\warriors", "necron_flayedone", "necron_warrior", nullptr, nullptr},
+    {"sbps\\core\\race_eldar\\ranger_elite", "eld_ranger", "eld_ranger", "", "eld_ranger"},
+    {"sbps\\core\\race_eldar\\survive\\ranger_protector", "eld_ranger", "eld_ranger", "", "eld_ranger"},
+    {"sbps\\core\\race_eldar\\ranger", "eld_ranger", "eld_ranger", "", "eld_ranger"},
 };
 constexpr unsigned kSummonPortraitOverrideCount =
     static_cast<unsigned>(sizeof(kSummonPortraitOverrides) / sizeof(kSummonPortraitOverrides[0]));
@@ -118,6 +129,8 @@ struct NativePtrVector {
 
 struct VerifiedCandidate {
     unsigned squadUiExt;
+    bool patchIcon;
+    bool patchDecorator;
     bool alreadyDesired;
 };
 
@@ -153,15 +166,63 @@ bool HasValidatedTextureRootPrefix(const char* text) {
     return _strnicmp(text, "DATA:", 5u) == 0 && text[len - 1u] == '/';
 }
 
+bool RangesOverlap(unsigned offsetA, unsigned sizeA, unsigned offsetB, unsigned sizeB) {
+    return offsetA < offsetB + sizeB && offsetB < offsetA + sizeA;
+}
+
 bool ValidateLayoutConfig(const SummonPortraitLayout& layout) {
     if (!layout.squadUiExtKey || !layout.squadUiExtVtable || layout.squadUiExtSize < 0x10u) return false;
     if (!layout.iconNameCapacity || layout.iconNameCapacity > 0x400u) return false;
+    if (layout.decoratorNameCapacity < 2u || layout.decoratorNameCapacity > 0x400u) return false;
     if (layout.iconNameOffset > layout.squadUiExtSize ||
         layout.iconNameCapacity > layout.squadUiExtSize - layout.iconNameOffset) return false;
+    if (layout.decoratorNameOffset > layout.squadUiExtSize ||
+        layout.decoratorNameCapacity > layout.squadUiExtSize - layout.decoratorNameOffset) return false;
+    if (RangesOverlap(layout.iconNameOffset, layout.iconNameCapacity,
+                      layout.decoratorNameOffset, layout.decoratorNameCapacity)) return false;
     if (layout.textureRootOffset >= layout.squadUiExtSize) return false;
     if (layout.chapterOverridesBeginOffset > layout.squadUiExtSize - sizeof(unsigned) ||
         layout.chapterOverridesEndOffset > layout.squadUiExtSize - sizeof(unsigned)) return false;
     return true;
+}
+
+bool ValidateStringFieldPatch(unsigned structBase,
+                              unsigned offset,
+                              unsigned capacity,
+                              const char* stockValue,
+                              const char* targetValue,
+                              bool restore,
+                              bool allowEmpty,
+                              bool* needsPatchOut) {
+    if (needsPatchOut) *needsPatchOut = false;
+    if (!stockValue || !targetValue) return false;
+
+    char current[0x100] = {};
+    const unsigned cap = capacity < sizeof(current) ? capacity : static_cast<unsigned>(sizeof(current));
+    if (!CopyCString(structBase + offset, current, cap, allowEmpty)) return false;
+
+    const char* desired = restore ? stockValue : targetValue;
+    const char* other = restore ? targetValue : stockValue;
+    const size_t desiredLen = std::strlen(desired);
+    if ((!allowEmpty && desiredLen == 0u) || desiredLen >= capacity) return false;
+
+    if (std::strcmp(current, desired) == 0) {
+        return true;
+    }
+    if (std::strcmp(current, other) != 0) {
+        return false; // unexpected stock value -> fail closed
+    }
+    if (needsPatchOut) *needsPatchOut = true;
+    return true;
+}
+
+void WriteFixedCString(unsigned structBase, unsigned offset, unsigned capacity, const char* value) {
+    auto* dst = reinterpret_cast<char*>(structBase + offset);
+    const size_t len = std::strlen(value);
+    std::memset(dst, 0, capacity);
+    if (len > 0u) {
+        std::memcpy(dst, value, len);
+    }
 }
 
 bool ReadSbpsVector(unsigned pbgmImpl, NativePtrVector* out, bool* emptyOut) {
@@ -302,45 +363,45 @@ SummonPortraitSummary MutateSummonPortraitsInMemory(const SummonPortraitLayout& 
             return summary;
         }
 
-        char currentIcon[0x100] = {};
-        const unsigned iconCap = layout.iconNameCapacity < sizeof(currentIcon)
-            ? layout.iconNameCapacity
-            : static_cast<unsigned>(sizeof(currentIcon));
-        if (!CopyCString(ext + layout.iconNameOffset, currentIcon, iconCap, false)) return summary;
-
         const SummonPortraitOverride& spec = kSummonPortraitOverrides[matchIndex];
-        const char* desired = restore ? spec.stockIcon : spec.targetIcon;
-        const char* other = restore ? spec.targetIcon : spec.stockIcon;
-        const size_t desiredLen = std::strlen(desired);
-        if (desiredLen == 0u || desiredLen >= layout.iconNameCapacity) return summary;
+        bool patchIcon = false;
+        if (!ValidateStringFieldPatch(ext, layout.iconNameOffset, layout.iconNameCapacity,
+                                      spec.stockIcon, spec.targetIcon, restore, false, &patchIcon)) {
+            return summary;
+        }
 
-        bool alreadyDesired = false;
-        if (std::strcmp(currentIcon, desired) == 0) {
-            alreadyDesired = true;
-        } else if (std::strcmp(currentIcon, other) != 0) {
-            return summary; // unexpected stock icon -> fail closed
+        bool patchDecorator = false;
+        if (spec.stockDecorator || spec.targetDecorator) {
+            if (!ValidateStringFieldPatch(ext, layout.decoratorNameOffset, layout.decoratorNameCapacity,
+                                          spec.stockDecorator, spec.targetDecorator, restore, true, &patchDecorator)) {
+                return summary;
+            }
         }
 
         matched[matchIndex] = true;
-        candidates[matchIndex] = {ext, alreadyDesired};
+        candidates[matchIndex] = {ext, patchIcon, patchDecorator, !patchIcon && !patchDecorator};
         ++matchedCount;
     }
 
     summary.matchedCount = matchedCount;
     if (matchedCount != kSummonPortraitOverrideCount) return summary;
 
-    // Atomic commit phase: all 4 blueprints & SquadUIExt structs passed every guard.
+    // Atomic commit phase: all target blueprints & SquadUIExt structs passed every guard.
     for (unsigned k = 0u; k < kSummonPortraitOverrideCount; ++k) {
         if (candidates[k].alreadyDesired) {
             ++summary.alreadyDesiredCount;
             continue;
         }
-        const char* desired = restore ? kSummonPortraitOverrides[k].stockIcon
-                                      : kSummonPortraitOverrides[k].targetIcon;
-        const size_t desiredLen = std::strlen(desired);
-        auto* dst = reinterpret_cast<char*>(candidates[k].squadUiExt + layout.iconNameOffset);
-        std::memset(dst, 0, layout.iconNameCapacity);
-        std::memcpy(dst, desired, desiredLen);
+        const SummonPortraitOverride& spec = kSummonPortraitOverrides[k];
+        if (candidates[k].patchIcon) {
+            const char* desiredIcon = restore ? spec.stockIcon : spec.targetIcon;
+            WriteFixedCString(candidates[k].squadUiExt, layout.iconNameOffset, layout.iconNameCapacity, desiredIcon);
+        }
+        if (candidates[k].patchDecorator) {
+            const char* desiredDecorator = restore ? spec.stockDecorator : spec.targetDecorator;
+            WriteFixedCString(candidates[k].squadUiExt, layout.decoratorNameOffset,
+                              layout.decoratorNameCapacity, desiredDecorator);
+        }
         ++summary.patchedCount;
     }
 
@@ -381,6 +442,7 @@ bool VerifyGameCodeGuards(unsigned image) {
     }
     if (!MatchesExecutableBytes(image, kSquadUiExtKeyCheckVa, kSquadUiExtKeyCheckBytes) ||
         !MatchesExecutableBytes(image, kSquadUiExtIconLoadVa, kSquadUiExtIconLoadBytes) ||
+        !MatchesExecutableBytes(image, kSquadUiExtDecoratorLoadVa, kSquadUiExtDecoratorLoadBytes) ||
         !MatchesExecutableBytes(image, kSquadUiExtVtableStoreVa, kSquadUiExtVtableStoreBytes) ||
         !MatchesExecutableBytes(image, kSquadUiExtTypeKeyGetterVa, kSquadUiExtTypeKeyGetterBytes) ||
         !MatchesReadableBytes(kSquadUiExtKeySlotVa, kSquadUiExtKeySlotBytes)) {
@@ -448,6 +510,8 @@ SummonPortraitLayout MakeNativeLayout(unsigned pbgmImpl) {
         kSquadUiExtSize,
         kSquadUiExtIconNameOffset,
         kSquadUiExtIconNameCapacity,
+        kSquadUiExtDecoratorNameOffset,
+        kSquadUiExtDecoratorNameCapacity,
         kSquadUiExtTextureRootOffset,
         kSquadUiExtChapterOverridesBeginOffset,
         kSquadUiExtChapterOverridesEndOffset,

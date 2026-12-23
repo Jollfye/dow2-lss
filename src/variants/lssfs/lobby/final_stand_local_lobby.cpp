@@ -11,6 +11,7 @@
 #include "../match/mission/final_stand_local_progression.h"
 #include "../match/mission/final_stand_match_hud.h"
 #include "../match/mission/final_stand_summon_portraits.h"
+#include "../wargear/final_stand_wargear_icons.h"
 #include "../match/host/final_stand_native_map_stage.h"
 #include "../match/host/final_stand_open_admission.h"
 #include "../match/host/final_stand_scenario_start.h"
@@ -1412,6 +1413,7 @@ void LocalLobby::Refresh(unsigned image, bool applyingLobbyChoice) {
     if (presenting_ || (thread_ && GetCurrentThreadId() != thread_)) return;
     if (!LoadSettings()) return;
     (void)EnsureFinalStandSummonPortraits(image);
+    (void)EnsureFinalStandWargearIcons(image);
     if (!thread_) thread_ = GetCurrentThreadId();
     if (!observingHeroPreview_)
         observingHeroPreview_ = dow2::ObserveNativeLastStandHeroEquipment(image, thread_, &ProjectHeroPreview);

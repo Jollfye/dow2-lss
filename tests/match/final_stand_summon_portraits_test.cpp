@@ -41,6 +41,8 @@ constexpr unsigned kSyntheticOtherBagKey = 0x01301BB0u;
 constexpr unsigned kSyntheticSquadUiExtSize = 0x5B0u;
 constexpr unsigned kSyntheticIconNameOffset = 0x278u;
 constexpr unsigned kSyntheticIconNameCapacity = 0x100u;
+constexpr unsigned kSyntheticDecoratorNameOffset = 0x378u;
+constexpr unsigned kSyntheticDecoratorNameCapacity = 0x100u;
 constexpr unsigned kSyntheticTextureRootOffset = 0x47Cu;
 constexpr unsigned kSyntheticChapterOverridesBeginOffset = 0x5A4u;
 constexpr unsigned kSyntheticChapterOverridesEndOffset = 0x5A8u;
@@ -64,6 +66,11 @@ struct alignas(4) FakeSquadUiExt {
         if (icon) std::memcpy(bytes + kSyntheticIconNameOffset, icon, std::strlen(icon));
     }
 
+    void SetDecorator(const char* decorator) {
+        std::memset(bytes + kSyntheticDecoratorNameOffset, 0, kSyntheticDecoratorNameCapacity);
+        if (decorator) std::memcpy(bytes + kSyntheticDecoratorNameOffset, decorator, std::strlen(decorator));
+    }
+
     void SetTextureRoot(const char* root) {
         std::memset(bytes + kSyntheticTextureRootOffset, 0, 0x100u);
         if (root) std::memcpy(bytes + kSyntheticTextureRootOffset, root, std::strlen(root));
@@ -71,6 +78,10 @@ struct alignas(4) FakeSquadUiExt {
 
     const char* Icon() const {
         return reinterpret_cast<const char*>(bytes + kSyntheticIconNameOffset);
+    }
+
+    const char* Decorator() const {
+        return reinterpret_cast<const char*>(bytes + kSyntheticDecoratorNameOffset);
     }
 };
 
@@ -86,6 +97,7 @@ struct alignas(4) FakePropertyBagGroup {
     void Init(const char* blueprintPath,
               const char* stockIcon,
               const char* textureRoot,
+              const char* stockDecorator = "",
               unsigned groupType = 1u,
               unsigned char loaded = 1u) {
         std::memset(bytes, 0, sizeof(bytes));
@@ -93,6 +105,7 @@ struct alignas(4) FakePropertyBagGroup {
         uiExt = FakeSquadUiExt();
         uiExt.WriteU32(0u, kSyntheticSquadUiExtVtable);
         uiExt.SetIcon(stockIcon);
+        uiExt.SetDecorator(stockDecorator);
         uiExt.SetTextureRoot(textureRoot);
         uiExt.WriteU32(kSyntheticChapterOverridesBeginOffset, 0u);
         uiExt.WriteU32(kSyntheticChapterOverridesEndOffset, 0u);
@@ -125,7 +138,7 @@ struct SyntheticPbgmFixture {
     unsigned char impl[0x40u];
     FakeVectorHeader typeRows[4];
     std::vector<unsigned> sbpsPtrs;
-    std::array<FakePropertyBagGroup, 6> groups;
+    std::array<FakePropertyBagGroup, 10> groups;
 
     SyntheticPbgmFixture() {
         std::memset(impl, 0, sizeof(impl));
@@ -136,20 +149,28 @@ struct SyntheticPbgmFixture {
     void ResetValid() {
         std::memset(impl, 0, sizeof(impl));
         std::memset(typeRows, 0, sizeof(typeRows));
-        // Include 4 target summons (with mixed case/slashes on one entry) + 2 non-target squads.
+        // Include 4 icon overrides + 3 Eldar Ranger decorator overrides + 3 non-target controls.
         groups[0].Init("sbps\\core\\race_necron\\survive\\necron_overlord",
-                       "necron_overlord", "DATA:UI/textures/necron/");
+                       "necron_overlord", "DATA:UI/textures/necron/", "hero_anti_infantry_melee");
         groups[1].Init("SBPs/Core/Race_Necron/Survive/Necron_Nightbringer",
-                       "necron_overlord", "DATA:UI/textures/necron/");
+                       "necron_overlord", "DATA:UI/textures/necron/", "hero_anti_infantry_melee");
         groups[2].Init("sbps\\core\\race_tau\\kroot_protector",
-                       "eld_banshee", "DATA:UI/textures/tau/");
+                       "eld_banshee", "DATA:UI/textures/tau/", "");
         groups[3].Init("sbps\\core\\race_necron\\survive\\immortals",
-                       "necron_flayedone", "DATA:UI/textures/necron/");
+                       "necron_flayedone", "DATA:UI/textures/necron/", "anti_infantry_melee");
         groups[4].Init("sbps\\core\\race_necron\\survive\\warriors",
-                       "necron_flayedone", "DATA:UI/textures/necron/");
+                       "necron_flayedone", "DATA:UI/textures/necron/", "anti_infantry_melee");
         groups[5].Init("sbps\\core\\race_necron\\survive\\flayed_ones",
-                       "necron_flayedone", "DATA:UI/textures/necron/");
-        BindSbps(6u);
+                       "necron_flayedone", "DATA:UI/textures/necron/", "anti_infantry_melee");
+        groups[6].Init("sbps\\core\\race_eldar\\ranger_elite",
+                       "eld_ranger", "DATA:UI/textures/eldar/", "");
+        groups[7].Init("SBPs/Core/Race_Eldar/Survive/Ranger_Protector",
+                       "eld_ranger", "DATA:UI/textures/eldar/", "");
+        groups[8].Init("sbps\\core\\race_eldar\\ranger",
+                       "eld_ranger", "DATA:UI/textures/eldar/", "");
+        groups[9].Init("sbps\\core\\race_eldar\\seer_council_protector",
+                       "eld_warlock", "DATA:UI/textures/eldar/", "anti_infantry_melee_2");
+        BindSbps(10u);
     }
 
     void BindSbps(unsigned count) {
@@ -179,6 +200,8 @@ struct SyntheticPbgmFixture {
             kSyntheticSquadUiExtSize,
             kSyntheticIconNameOffset,
             kSyntheticIconNameCapacity,
+            kSyntheticDecoratorNameOffset,
+            kSyntheticDecoratorNameCapacity,
             kSyntheticTextureRootOffset,
             kSyntheticChapterOverridesBeginOffset,
             kSyntheticChapterOverridesEndOffset,
@@ -201,23 +224,29 @@ std::string FormatSummaryJson(const char* scenario, const SummonPortraitSummary&
         << "    \"immortals\": \"" << JsonEscape(fx.groups[3].uiExt.Icon()) << "\",\n"
         << "    \"warriors\": \"" << JsonEscape(fx.groups[4].uiExt.Icon()) << "\",\n"
         << "    \"flayed_ones_control\": \"" << JsonEscape(fx.groups[5].uiExt.Icon()) << "\"\n"
+        << "  },\n"
+        << "  \"decorators\": {\n"
+        << "    \"ranger_elite\": \"" << JsonEscape(fx.groups[6].uiExt.Decorator()) << "\",\n"
+        << "    \"ranger_protector\": \"" << JsonEscape(fx.groups[7].uiExt.Decorator()) << "\",\n"
+        << "    \"ranger\": \"" << JsonEscape(fx.groups[8].uiExt.Decorator()) << "\",\n"
+        << "    \"seer_council_control\": \"" << JsonEscape(fx.groups[9].uiExt.Decorator()) << "\"\n"
         << "  }\n"
         << "}";
     return oss.str();
 }
 
-TEST(FinalStandSummonPortraitsSuite, AppliesAllFourOverridesIdempotentlyAndRestoresCleanly) {
+TEST(FinalStandSummonPortraitsSuite, AppliesAllSevenOverridesIdempotentlyAndRestoresCleanly) {
     allure::test()
-        .name("Applies all four summon SquadUIExt icon overrides atomically, stays idempotent, and restores cleanly")
+        .name("Applies all summon icon and Ranger decorator SquadUIExt overrides atomically, stays idempotent, and restores cleanly")
         .description(
             "After PropertyBagGroupManager::LoadAll() finalizes the stock Final Stand 0.81 attribute CRC, "
-            "LSSFS updates only SquadUIExt::icon_name (+0x278) in memory for Nightbringer, Kroot Protector, "
-            "Immortals, and Warriors without altering control squads sharing the same stock icons.\n\n"
+            "LSSFS updates SquadUIExt::icon_name (+0x278) for Nightbringer, Kroot Protector, Immortals, and "
+            "Warriors, and SquadUIExt::decorator_name (+0x378) for ranger_elite, ranger_protector, and ranger "
+            "without altering control squads sharing stock assets.\n\n"
             "This test verifies:\n\n"
-            "1. All four target summon blueprints switch to their dedicated HUD icons while Necron Overlord "
-            "and Flayed Ones keep their stock icons;\n"
-            "2. Repeating apply is idempotent (`patchedCount == 0`, `alreadyDesiredCount == 4`);\n"
-            "3. Restore reverts all four summon blueprints to their exact stock icons.")
+            "1. All four icon overrides and all three Ranger decorator overrides apply while controls remain unchanged;\n"
+            "2. Repeating apply is idempotent (`patchedCount == 0`, `alreadyDesiredCount == 7`);\n"
+            "3. Restore reverts all four icons and all three Ranger decorators to their exact stock values.")
         .epic("AI Companion & Clone Tactics")
         .feature("Runtime Summon Portrait Overrides")
         .story("Apply, idempotency, and restore lifecycle")
@@ -229,7 +258,7 @@ TEST(FinalStandSummonPortraitsSuite, AppliesAllFourOverridesIdempotentlyAndResto
 
     unsigned authoredCount = 0u;
     const SummonPortraitOverride* authored = AuthoredSummonPortraitOverrides(&authoredCount);
-    CheckEq("Authored summon portrait override count equals 4", authoredCount, 4u);
+    CheckEq("Authored summon portrait override count equals 7", authoredCount, 7u);
     CheckTrue("Authored summon portrait table is non-null", authored != nullptr);
 
     SyntheticPbgmFixture fx;
@@ -238,13 +267,13 @@ TEST(FinalStandSummonPortraitsSuite, AppliesAllFourOverridesIdempotentlyAndResto
     SummonPortraitSummary restored = {};
     SummonPortraitSummary restoredAgain = {};
 
-    allure::step("Apply summon portrait overrides to loaded synthetic PBGM", [&]() {
+    allure::step("Apply summon portrait and Ranger decorator overrides to loaded synthetic PBGM", [&]() {
         first = ApplyFinalStandSummonPortraitsInMemory(fx.Layout());
         AttachJson("First apply result", FormatSummaryJson("first_apply", first, fx));
         CheckEq("First apply status is kApplied", static_cast<unsigned>(first.status),
                 static_cast<unsigned>(SummonPortraitStatus::kApplied));
-        CheckEq("First apply matchedCount == 4", first.matchedCount, 4u);
-        CheckEq("First apply patchedCount == 4", first.patchedCount, 4u);
+        CheckEq("First apply matchedCount == 7", first.matchedCount, 7u);
+        CheckEq("First apply patchedCount == 7", first.patchedCount, 7u);
         CheckEq("First apply alreadyDesiredCount == 0", first.alreadyDesiredCount, 0u);
         CheckEq("Nightbringer icon updated", std::string(fx.groups[1].uiExt.Icon()), std::string("fs_nightbringer"));
         CheckEq("Kroot Protector icon updated", std::string(fx.groups[2].uiExt.Icon()), std::string("tau_kroot"));
@@ -254,6 +283,16 @@ TEST(FinalStandSummonPortraitsSuite, AppliesAllFourOverridesIdempotentlyAndResto
                 std::string("necron_overlord"));
         CheckEq("Flayed Ones control unchanged", std::string(fx.groups[5].uiExt.Icon()),
                 std::string("necron_flayedone"));
+        CheckEq("Ranger elite decorator updated", std::string(fx.groups[6].uiExt.Decorator()),
+                std::string("eld_ranger"));
+        CheckEq("Ranger protector decorator updated", std::string(fx.groups[7].uiExt.Decorator()),
+                std::string("eld_ranger"));
+        CheckEq("Ranger base decorator updated", std::string(fx.groups[8].uiExt.Decorator()),
+                std::string("eld_ranger"));
+        CheckEq("Ranger elite icon stays eld_ranger", std::string(fx.groups[6].uiExt.Icon()),
+                std::string("eld_ranger"));
+        CheckEq("Seer Council control decorator unchanged", std::string(fx.groups[9].uiExt.Decorator()),
+                std::string("anti_infantry_melee_2"));
     });
 
     allure::step("Verify repeat apply is idempotent", [&]() {
@@ -262,23 +301,26 @@ TEST(FinalStandSummonPortraitsSuite, AppliesAllFourOverridesIdempotentlyAndResto
         CheckEq("Second apply status is kApplied", static_cast<unsigned>(second.status),
                 static_cast<unsigned>(SummonPortraitStatus::kApplied));
         CheckEq("Second apply patchedCount == 0", second.patchedCount, 0u);
-        CheckEq("Second apply alreadyDesiredCount == 4", second.alreadyDesiredCount, 4u);
+        CheckEq("Second apply alreadyDesiredCount == 7", second.alreadyDesiredCount, 7u);
     });
 
-    allure::step("Verify restore reverts all four summon icons and is idempotent", [&]() {
+    allure::step("Verify restore reverts all four summon icons and three Ranger decorators idempotently", [&]() {
         restored = RestoreFinalStandSummonPortraitsInMemory(fx.Layout());
         AttachJson("Restore result", FormatSummaryJson("restore", restored, fx));
         CheckEq("Restore status is kApplied", static_cast<unsigned>(restored.status),
                 static_cast<unsigned>(SummonPortraitStatus::kApplied));
-        CheckEq("Restore patchedCount == 4", restored.patchedCount, 4u);
+        CheckEq("Restore patchedCount == 7", restored.patchedCount, 7u);
         CheckEq("Nightbringer restored", std::string(fx.groups[1].uiExt.Icon()), std::string("necron_overlord"));
         CheckEq("Kroot Protector restored", std::string(fx.groups[2].uiExt.Icon()), std::string("eld_banshee"));
         CheckEq("Immortals restored", std::string(fx.groups[3].uiExt.Icon()), std::string("necron_flayedone"));
         CheckEq("Warriors restored", std::string(fx.groups[4].uiExt.Icon()), std::string("necron_flayedone"));
+        CheckEq("Ranger elite decorator restored", std::string(fx.groups[6].uiExt.Decorator()), std::string(""));
+        CheckEq("Ranger protector decorator restored", std::string(fx.groups[7].uiExt.Decorator()), std::string(""));
+        CheckEq("Ranger base decorator restored", std::string(fx.groups[8].uiExt.Decorator()), std::string(""));
 
         restoredAgain = RestoreFinalStandSummonPortraitsInMemory(fx.Layout());
         CheckEq("Second restore patchedCount == 0", restoredAgain.patchedCount, 0u);
-        CheckEq("Second restore alreadyDesiredCount == 4", restoredAgain.alreadyDesiredCount, 4u);
+        CheckEq("Second restore alreadyDesiredCount == 7", restoredAgain.alreadyDesiredCount, 7u);
     });
 }
 
@@ -332,6 +374,10 @@ enum class FaultKind : unsigned {
     kMissingBlueprint = 3u,
     kDuplicateBlueprint = 4u,
     kInvalidTextureRoot = 5u,
+    kUnexpectedStockDecorator = 6u,
+    kDecoratorCapacityOverflow = 7u,
+    kMissingRangerBlueprint = 8u,
+    kUnexpectedRangerIcon = 9u,
 };
 
 struct FailClosedCase {
@@ -367,6 +413,7 @@ TEST_P(FinalStandSummonPortraitFailClosedSuite, RefusesAtomicallyWithoutPartialW
         .tag("cpp");
 
     SyntheticPbgmFixture fx;
+    SummonPortraitLayout layout = fx.Layout();
     switch (tc.fault) {
     case FaultKind::kChapterOverridesNonEmpty:
         fx.groups[3].uiExt.WriteU32(kSyntheticChapterOverridesBeginOffset, 0x1000u);
@@ -381,21 +428,35 @@ TEST_P(FinalStandSummonPortraitFailClosedSuite, RefusesAtomicallyWithoutPartialW
     case FaultKind::kMissingBlueprint:
         fx.groups[4].Init("sbps\\core\\race_necron\\survive\\other_unit",
                           "necron_flayedone", "DATA:UI/textures/necron/");
-        fx.BindSbps(6u);
+        fx.BindSbps(10u);
         break;
     case FaultKind::kDuplicateBlueprint:
         fx.groups[5].Init("sbps\\core\\race_necron\\survive\\immortals",
                           "necron_flayedone", "DATA:UI/textures/necron/");
-        fx.BindSbps(6u);
+        fx.BindSbps(10u);
         break;
     case FaultKind::kInvalidTextureRoot:
         fx.groups[1].uiExt.SetTextureRoot("uninitialized");
+        break;
+    case FaultKind::kUnexpectedStockDecorator:
+        fx.groups[6].uiExt.SetDecorator("unexpected_upstream_decorator");
+        break;
+    case FaultKind::kDecoratorCapacityOverflow:
+        layout.decoratorNameCapacity = 8u;
+        break;
+    case FaultKind::kMissingRangerBlueprint:
+        fx.groups[7].Init("sbps\\core\\race_eldar\\survive\\other_ranger",
+                          "eld_ranger", "DATA:UI/textures/eldar/", "");
+        fx.BindSbps(10u);
+        break;
+    case FaultKind::kUnexpectedRangerIcon:
+        fx.groups[8].uiExt.SetIcon("unexpected_ranger_icon");
         break;
     }
 
     SummonPortraitSummary s = {};
     allure::step("Run apply against faulted synthetic PBGM", [&]() {
-        s = ApplyFinalStandSummonPortraitsInMemory(fx.Layout());
+        s = ApplyFinalStandSummonPortraitsInMemory(layout);
         AttachJson("Fail-closed result", FormatSummaryJson(tc.name, s, fx));
     });
 
@@ -409,6 +470,12 @@ TEST_P(FinalStandSummonPortraitFailClosedSuite, RefusesAtomicallyWithoutPartialW
                 std::string("eld_banshee"));
         CheckEq("Immortals remained stock (no partial write)", std::string(fx.groups[3].uiExt.Icon()),
                 std::string("necron_flayedone"));
+        if (tc.fault != FaultKind::kUnexpectedStockDecorator) {
+            CheckEq("Ranger elite decorator remained empty (no partial write)",
+                    std::string(fx.groups[6].uiExt.Decorator()), std::string(""));
+        }
+        CheckEq("Ranger protector decorator remained empty (no partial write)",
+                std::string(fx.groups[7].uiExt.Decorator()), std::string(""));
     });
 }
 
@@ -421,7 +488,11 @@ INSTANTIATE_TEST_SUITE_P(
         FailClosedCase{"UnexpectedStockIcon", FaultKind::kUnexpectedStockIcon},
         FailClosedCase{"MissingSummonBlueprint", FaultKind::kMissingBlueprint},
         FailClosedCase{"DuplicateSummonBlueprint", FaultKind::kDuplicateBlueprint},
-        FailClosedCase{"UnvalidatedTextureRoot", FaultKind::kInvalidTextureRoot}),
+        FailClosedCase{"UnvalidatedTextureRoot", FaultKind::kInvalidTextureRoot},
+        FailClosedCase{"UnexpectedStockDecorator", FaultKind::kUnexpectedStockDecorator},
+        FailClosedCase{"DecoratorCapacityOverflow", FaultKind::kDecoratorCapacityOverflow},
+        FailClosedCase{"MissingRangerBlueprint", FaultKind::kMissingRangerBlueprint},
+        FailClosedCase{"UnexpectedRangerIcon", FaultKind::kUnexpectedRangerIcon}),
     FailClosedParamName{});
 
 } // namespace

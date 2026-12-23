@@ -7,6 +7,8 @@ struct SummonPortraitOverride {
     const char* blueprint;
     const char* stockIcon;
     const char* targetIcon;
+    const char* stockDecorator;
+    const char* targetDecorator;
 };
 
 struct SummonPortraitLayout {
@@ -16,6 +18,8 @@ struct SummonPortraitLayout {
     unsigned squadUiExtSize;
     unsigned iconNameOffset;
     unsigned iconNameCapacity;
+    unsigned decoratorNameOffset;
+    unsigned decoratorNameCapacity;
     unsigned textureRootOffset;
     unsigned chapterOverridesBeginOffset;
     unsigned chapterOverridesEndOffset;

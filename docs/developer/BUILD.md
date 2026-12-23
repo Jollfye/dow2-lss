@@ -166,7 +166,7 @@ Default reference configuration: [`packaging/config/LSSFS.ini`](../../packaging/
 
 ## Step 4: Offline Tests & Source Lint
 
-The public runner builds the registered CTest targets (39 default offline CTests: 38 native C++ suites plus `lua_mission_suites`, plus the 40th conditional CTest `final_stand_host_equipment_roster` when `-DLSS_FINAL_STAND_ROSTER_DIR` is supplied), discovers the Python packaging tests, runs the Lua 5.1 mission fixtures and checks Python sources with Ruff. For feature development, select individual CTests or a script area. [Runner commands](OFFLINE_TESTS.md) · [Test pyramid and player scenarios](../../tests/README.md)
+The public runner builds the registered CTest targets (40 default offline CTests: 39 native C++ suites plus `lua_mission_suites`, plus the 41st conditional CTest `final_stand_host_equipment_roster` when `-DLSS_FINAL_STAND_ROSTER_DIR` is supplied), discovers the Python packaging tests, runs the Lua 5.1 mission fixtures and checks Python sources with Ruff. For feature development, select individual CTests or a script area. [Runner commands](OFFLINE_TESTS.md) · [Test pyramid and player scenarios](../../tests/README.md)
 
 <details>
 <summary>Run an individual CTest target from an existing standalone build</summary>

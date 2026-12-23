@@ -362,6 +362,12 @@ if(BUILD_TESTING)
         LIBRARIES kernel32 advapi32
         DEFINES _WIN32_WINNT=0x0600
         CXX_STANDARD 17)
+    lss_add_gtest_allure_test(final_stand_wargear_icons SUPPORT windows_sha256
+        SOURCES tests/wargear/final_stand_wargear_icons_test.cpp
+            src/variants/lssfs/wargear/final_stand_wargear_icons.cpp
+        LIBRARIES kernel32 advapi32
+        DEFINES _WIN32_WINNT=0x0600
+        CXX_STANDARD 17)
     lss_add_gtest_allure_test(final_stand_native_map_stage NO_SHARED_SUPPORT
         SOURCES tests/match/final_stand_native_map_stage_test.cpp
             src/variants/lssfs/match/host/final_stand_native_map_stage.cpp

@@ -158,6 +158,7 @@ function Invoke-NativeChecks {
         'twin_linked_preview',
         'final_stand_host_equipment',
         'final_stand_summon_portraits',
+        'final_stand_wargear_icons',
         'final_stand_native_map_stage',
         'native_ui_stub_page_search',
         'config_contract',

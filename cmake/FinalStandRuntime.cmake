@@ -93,6 +93,7 @@ lss_add_native(LSSFS DLL unified
         src/variants/lssfs/hero_selection/host/final_stand_host_level_editor.cpp
         src/variants/lssfs/wargear/final_stand_host_equipment.cpp
         src/variants/lssfs/wargear/final_stand_host_inventory_editor.cpp
+        src/variants/lssfs/wargear/final_stand_wargear_icons.cpp
         src/variants/lssfs/hero_selection/preview/final_stand_host_preview.cpp
         src/variants/lssfs/lobby/controls/final_stand_lobby_callbacks.cpp
         src/variants/lssfs/match/host/final_stand_local_game_info.cpp
